@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -30,7 +30,7 @@ import { CustodyInbox } from '@/components/workspace/inbox'
 import { PackageDetail } from '@/components/workspace/package-detail'
 import { CreatePackageDialog } from '@/components/workspace/create-package-dialog'
 import { CodePromptDialog, ConfirmDialog } from '@/components/workspace/dialogs'
-import { DriverPickerDialog } from '@/components/workspace/driver-picker-dialog'
+import { AssignDriverDialog } from '@/components/workspace/assign-driver-dialog'
 
 type FilterKey = 'all' | 'at-office' | 'in-transit' | 'delivered' | 'other'
 
@@ -75,6 +75,9 @@ export function PackageWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [inboxOpen, setInboxOpen] = useState(false)
+  // Bulk direct-assignment selection (office -> driver).
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [assignDriverIds, setAssignDriverIds] = useState<string[]>([])
   const meId = user?.id ?? ''
 
   const filtered = useMemo(() => {
@@ -96,7 +99,6 @@ export function PackageWorkspace() {
   // Quick actions rendered inline on list rows or detail header
   const [deliverItem, setDeliverItem] = useState<PackageItem | null>(null)
   const [confirmItem, setConfirmItem] = useState<PackageItem | null>(null)
-  const [transferItemId, setTransferItemId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const isPassengerOnly = workspace.isPassengerOnly
@@ -104,7 +106,9 @@ export function PackageWorkspace() {
   const officeDeliver = (item: PackageItem) =>
     ['DESTINATION_OFFICE', 'READY_FOR_COLLECTION'].includes(item.status)
   const awaitingConfirm = (item: PackageItem) => item.status === 'PENDING_CONFIRMATION'
-  const canTransfer = (item: PackageItem) =>
+  // Direct assignment requires physical custody at the office and no open
+  // transfer offer. WORKER-acceptor transfers (driver -> office) are untouched.
+  const canAssignDriver = (item: PackageItem) =>
     (item.isMine || item.currentCustodian?.role === 'OFFICE' || item.currentCustodian?.role === 'WORKER') &&
     ['CREATED', 'ORIGIN_OFFICE', 'ACCEPTED'].includes(item.status) &&
     !item.openTransfer
@@ -135,9 +139,47 @@ export function PackageWorkspace() {
     }
   }
 
-  async function runQuickTransfer(driverId: string) {
-    if (!transferItemId) return
-    await workspace.createTransferForPackages([transferItemId], 'AUTO', driverId)
+  // Selection is scoped to the server-side page being viewed; a page change or
+  // a status change (e.g. after assignment) must not leave hidden ids checked.
+  useEffect(() => {
+    setSelectedIds((prev) => (prev.length === 0 ? prev : []))
+  }, [workspace.packagesPage])
+
+  const assignableIds = useMemo(
+    () => filtered.filter(canAssignDriver).map((item) => item.id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered],
+  )
+  const selectedAssignableIds = useMemo(
+    () => selectedIds.filter((id) => assignableIds.includes(id)),
+    [selectedIds, assignableIds],
+  )
+  const allAssignableSelected = assignableIds.length > 0 && selectedAssignableIds.length === assignableIds.length
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]))
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds((prev) => {
+      const current = prev.filter((id) => assignableIds.includes(id))
+      return current.length === assignableIds.length ? [] : [...assignableIds]
+    })
+  }
+
+  async function runAssignToDriver(driverId: string) {
+    if (assignDriverIds.length === 0) return
+    setBusy(true)
+    try {
+      const ids = assignDriverIds
+      await workspace.assignPackagesToDriver(ids, driverId)
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)))
+      setAssignDriverIds([])
+    } catch {
+      /* error toasted by the store */
+    } finally {
+      setBusy(false)
+    }
   }
 
   // Compute badge counts for each tab
@@ -274,7 +316,45 @@ export function PackageWorkspace() {
                 </button>
               )
             })}
+            {!isPassengerOnly && assignableIds.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className={cn(
+                  'ml-auto shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                  allAssignableSelected
+                    ? 'bg-[#1f2523] text-white dark:bg-primary dark:text-primary-foreground'
+                    : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {allAssignableSelected ? 'Clear selection' : 'Select all'}
+              </button>
+            )}
           </div>
+
+          {/* Bulk selection toolbar */}
+          {!isPassengerOnly && selectedAssignableIds.length > 0 && (
+            <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2 dark:bg-primary/10">
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                {selectedAssignableIds.length} package{selectedAssignableIds.length === 1 ? '' : 's'} selected
+              </span>
+              <Button
+                size="sm"
+                className="h-8 shrink-0 gap-1.5 rounded-lg bg-[#1f2523] px-2.5 text-xs text-white hover:bg-[#343b37] interactive-btn"
+                onClick={() => setAssignDriverIds(selectedAssignableIds)}
+              >
+                <Truck className="size-3.5" /> Assign to driver
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 shrink-0 px-2 text-xs interactive-btn"
+                onClick={() => setSelectedIds([])}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Package List (Scrollable) */}
@@ -327,6 +407,16 @@ export function PackageWorkspace() {
                   {/* Top Line: Tracking code, status badge, time */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
+                      {!isPassengerOnly && canAssignDriver(item) && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.trackingCode}`}
+                          checked={selectedAssignableIds.includes(item.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => toggleSelected(item.id)}
+                          className="size-4 shrink-0 cursor-pointer accent-[#1f2523]"
+                        />
+                      )}
                       <PackageCheck className={cn('size-4 shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
                       <span className="font-mono text-sm font-bold tracking-tight text-foreground">
                         {item.trackingCode}
@@ -391,16 +481,16 @@ export function PackageWorkspace() {
                       </button>
                     )}
 
-                    {canTransfer(item) && (
+                    {canAssignDriver(item) && (
                       <button
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation()
-                          setTransferItemId(item.id)
+                          setAssignDriverIds([item.id])
                         }}
                         className="flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-all hover:bg-muted hover:text-foreground interactive-btn"
                       >
-                        <Truck className="size-2.5" /> Transfer
+                        <Truck className="size-2.5" /> Assign
                       </button>
                     )}
 
@@ -505,7 +595,7 @@ export function PackageWorkspace() {
             inline={true}
             onDeliver={setDeliverItem}
             onConfirmDelivery={setConfirmItem}
-            onTransferToDriver={(item) => setTransferItemId(item.id)}
+            onAssignDriver={(item) => setAssignDriverIds([item.id])}
           />
         ) : (
           /* WhatsApp Desktop Empty State */
@@ -578,12 +668,14 @@ export function PackageWorkspace() {
             onConfirm={(code) => void runQuickConfirm(code)}
             onClose={() => setConfirmItem(null)}
           />
-          <DriverPickerDialog
-            open={Boolean(transferItemId)}
-            title="Transfer to a driver"
-            description="A transfer will be created for the selected driver to pick up the package."
-            onConfirm={(driverId) => runQuickTransfer(driverId)}
-            onClose={() => setTransferItemId(null)}
+          <AssignDriverDialog
+            open={assignDriverIds.length > 0}
+            packageIds={assignDriverIds}
+            packageCodes={workspace.packages
+              .filter((item) => assignDriverIds.includes(item.id))
+              .map((item) => item.trackingCode)}
+            title={assignDriverIds.length > 1 ? `Assign ${assignDriverIds.length} packages to a driver` : 'Assign driver'}
+            onClose={() => setAssignDriverIds([])}
           />
         </>
       )}

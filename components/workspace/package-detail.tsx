@@ -43,21 +43,21 @@ export function PackageDetail({
   inline = false,
   onDeliver,
   onConfirmDelivery,
-  onTransferToDriver,
+  onAssignDriver,
 }: {
   item: PackageItem | null
   onClose: () => void
   inline?: boolean
   onDeliver?: (item: PackageItem) => void
   onConfirmDelivery?: (item: PackageItem) => void
-  onTransferToDriver?: (item: PackageItem) => void
+  onAssignDriver?: (item: PackageItem) => void
 }) {
   const { user, token } = useAuth()
   const workspace = useWorkspace()
   const isPassengerOnly = workspace.isPassengerOnly
   const effectiveOnDeliver = isPassengerOnly ? undefined : onDeliver
   const effectiveOnConfirmDelivery = isPassengerOnly ? undefined : onConfirmDelivery
-  const effectiveOnTransferToDriver = isPassengerOnly ? undefined : onTransferToDriver
+  const effectiveOnAssignDriver = isPassengerOnly ? undefined : onAssignDriver
   const [full, setFull] = useState<PackageItem | null>(null)
   const [busyCancel, setBusyCancel] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
@@ -88,7 +88,7 @@ export function PackageDetail({
   const officeDeliver = (p: PackageItem) =>
     ['DESTINATION_OFFICE', 'READY_FOR_COLLECTION'].includes(p.status)
   const awaitingConfirm = (p: PackageItem) => p.status === 'PENDING_CONFIRMATION'
-  const canTransfer = (p: PackageItem) =>
+  const canAssignDriver = (p: PackageItem) =>
     (p.isMine || p.currentCustodian?.role === 'OFFICE' || p.currentCustodian?.role === 'WORKER') &&
     ['CREATED', 'ORIGIN_OFFICE', 'ACCEPTED'].includes(p.status) &&
     !p.openTransfer
@@ -165,13 +165,13 @@ export function PackageDetail({
             </Button>
           )}
 
-          {canTransfer(pkg) && effectiveOnTransferToDriver && (
+          {canAssignDriver(pkg) && effectiveOnAssignDriver && (
             <Button
               variant="outline"
-              onClick={() => effectiveOnTransferToDriver(pkg)}
+              onClick={() => effectiveOnAssignDriver(pkg)}
               className="h-11 gap-2 text-sm active:scale-[0.98] interactive-btn"
             >
-              <Truck className="size-4" /> Transfer to driver
+              <Truck className="size-4" /> Assign to driver
             </Button>
           )}
 
@@ -396,6 +396,34 @@ export function PackageDetail({
             </span>
           </div>
         </div>
+
+        {/* Driver objected to a direct assignment ("not received") */}
+        {pkg.driverAssignments?.some((assignment) => assignment.objectedAt) && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 dark:border-red-800/40 dark:bg-red-950/30 dark:text-red-300">
+            <p className="font-semibold">Driver reported this package as not received</p>
+            {pkg.driverAssignments
+              .filter((assignment) => assignment.objectedAt)
+              .map((assignment) => (
+                <p key={assignment.id} className="mt-1 text-[11px] leading-relaxed">
+                  {assignment.objectionReason || 'No reason provided'} · {timeAgo(assignment.objectedAt!)}
+                </p>
+              ))}
+          </div>
+        )}
+
+        {/* Driver disputed a direct office claim ("not delivered") */}
+        {pkg.officeClaims?.some((claim) => claim.disputedAt) && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 dark:border-red-800/40 dark:bg-red-950/30 dark:text-red-300">
+            <p className="font-semibold">Driver reported this office claim as not delivered</p>
+            {pkg.officeClaims
+              .filter((claim) => claim.disputedAt)
+              .map((claim) => (
+                <p key={claim.id} className="mt-1 text-[11px] leading-relaxed">
+                  {claim.disputeReason || 'No reason provided'} · {timeAgo(claim.disputedAt!)}
+                </p>
+              ))}
+          </div>
+        )}
 
         {/* Custody Trail */}
         {pkg.custody.length > 0 && (

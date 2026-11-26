@@ -204,6 +204,42 @@ export interface Transfer {
   updatedAt: string
 }
 
+/**
+ * One office -> driver assignment. Accepted at assignment time; the driver has
+ * a ten-minute window to flag the package as not received.
+ */
+export interface DriverAssignment {
+  /** Null on freshly returned bulk-assignment rows until they are persisted. */
+  id: string | null
+  packageId: string
+  driverId: string
+  assignedBy: string
+  assignedAt: string
+  acceptedAt: string
+  objectionDeadline: string
+  objectedAt: string | null
+  objectionReason: string | null
+  notes: string | null
+  batchId: string | null
+}
+
+/**
+ * One destination-office claim taken directly from a driver. The driver has a
+ * ten-minute window to report the handoff as not delivered.
+ */
+export interface OfficeClaim {
+  id: string | null
+  packageId: string
+  driverId: string
+  claimedBy: string
+  officeLocationId: string
+  claimedAt: string
+  disputeDeadline: string
+  disputedAt: string | null
+  disputeReason: string | null
+  notes: string | null
+}
+
 export interface DeliveryPackage {
   id: string
   trackingCode: string
@@ -220,9 +256,21 @@ export interface DeliveryPackage {
   // only detail queries (fetchPackageById) return them.
   events?: PackageEvent[]
   custody?: PackageCustody[]
+  driverAssignments?: DriverAssignment[]
+  officeClaims?: OfficeClaim[]
   transfers: Transfer[]
   createdAt: string
   updatedAt: string
+}
+
+export interface DriverAssignmentResult {
+  packages: DeliveryPackage[]
+  assignments: DriverAssignment[]
+}
+
+export interface OfficeClaimResult {
+  packages: DeliveryPackage[]
+  claims: OfficeClaim[]
 }
 
 export interface DeliveryPackagePage {
@@ -298,6 +346,8 @@ export interface PackageItem {
   isMine: boolean // authenticated user is the current custodian
   isCreator: boolean // authenticated user created the package
   openTransfer: Transfer | null // PENDING / REQUESTED transfer containing the package
+  driverAssignments?: DriverAssignment[] // direct office -> driver assignments
+  officeClaims?: OfficeClaim[] // direct destination-office claims from drivers
   events: PackageEvent[]
   custody: PackageCustody[]
   updatedAt: string

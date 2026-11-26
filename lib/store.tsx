@@ -6,8 +6,22 @@ import { isAuthError } from './client'
 import * as api from './api'
 import { subscribeGraphql } from './realtime'
 import { useAuth } from './auth'
-import type { CompanyOffice, DeliveryPackage, Notice, PackageItem, PackageStatus, Transfer, TransferRuleType, User } from './types'
+import type {
+  CompanyOffice,
+  DeliveryPackage,
+  DriverAssignment,
+  DriverAssignmentResult,
+  Notice,
+  OfficeClaimResult,
+  PackageItem,
+  PackageStatus,
+  Transfer,
+  TransferRuleType,
+  User,
+} from './types'
 import { toPackageItem } from './api'
+import { normalizeAssignmentPackageIds } from './driver-assignment-policy.mjs'
+import { normalizeClaimPackageIds } from './office-claim-policy.mjs'
 import {
   DEMO_DRIVERS,
   DEMO_NOTICES,
@@ -33,6 +47,41 @@ const PACKAGES_CACHE_TTL_MS = 15 * 60_000
 // fires for (e.g. another worker accepting a transfer you are watching).
 const SYNC_INTERVAL_MS = 60_000
 
+/** Backend notice event raised when a driver rejects a direct assignment. */
+function isAssignmentObjectedNotice(eventType: unknown): boolean {
+  return (
+    eventType === 'PACKAGE_ASSIGNMENT_OBJECTED' ||
+    eventType === 'DRIVER_ASSIGNMENT_OBJECTED' ||
+    eventType === 'ASSIGNMENT_OBJECTED'
+  )
+}
+
+/** Backend notice raised when a driver contests a direct office claim. */
+function isOfficeClaimDisputedNotice(eventType: unknown): boolean {
+  return (
+    eventType === 'PACKAGE_OFFICE_CLAIM_DISPUTED' ||
+    eventType === 'OFFICE_CLAIM_DISPUTED'
+  )
+}
+
+/** Pull a tracking code out of a notice title/message or its JSON payload. */
+function trackingCodeFromNotice(notice: Pick<Notice, 'title' | 'message' | 'payload'>): string | null {
+  const pattern = /CAV-[A-Z0-9]+/i
+  const direct = `${notice.title ?? ''} ${notice.message ?? ''}`.match(pattern)
+  if (direct) return direct[0].toUpperCase()
+  if (notice.payload) {
+    try {
+      const parsed: unknown = JSON.parse(notice.payload)
+      const json = JSON.stringify(parsed)
+      const fromPayload = json.match(pattern)
+      if (fromPayload) return fromPayload[0].toUpperCase()
+    } catch {
+      /* non-JSON payload — ignore */
+    }
+  }
+  return null
+}
+
 interface WorkspaceState {
   /** Packages list is loading (drives the primary board spinner). */
   packagesLoading: boolean
@@ -51,6 +100,8 @@ interface WorkspaceState {
   packagesTotalCount: number
   hasMorePackages: boolean
   offers: DeliveryPackage[]
+  /** Driver-held packages destined for this worker's office, ready to claim. */
+  officeIncoming: DeliveryPackage[]
   pendingTransfers: Transfer[]
   requestedTransfers: Transfer[]
   myTransfers: Transfer[]
@@ -60,6 +111,8 @@ interface WorkspaceState {
   secureCodes: Record<string, string>
   /** The worker's currently assigned working office (drives the locked package origin). */
   office: CompanyOffice | null
+  /** Company id used to load the office list for destination-office selection. */
+  companyId: string | null
   /** Assigned vehicle service type for the current user (PASSENGER|CARGO|PASSENGER_CARGO), if known. */
   vehicleServiceType: string | null
   /** Passenger-only vehicles can review trips only and must not perform driver package actions. */
@@ -76,7 +129,18 @@ interface WorkspaceActions {
     transferId: string | null
     secureCode: string | null
   }>
-  assignDriver: (packageId: string, driverId: string) => Promise<void>
+  /** Directly assign one or more packages to a driver (no accept-transfer step). */
+  assignPackagesToDriver: (
+    packageIds: string[],
+    driverId: string,
+    opts?: { tripId?: string | null; notes?: string | null },
+  ) => Promise<DriverAssignmentResult>
+  /** Driver flags an assignment as "not received" inside the objection window. */
+  objectToDriverAssignments: (packageIds: string[], reason?: string | null) => Promise<DriverAssignmentResult>
+  /** Destination-office worker claims driver-held packages without a driver transfer. */
+  claimOfficePackages: (packageIds: string[], notes?: string | null) => Promise<OfficeClaimResult>
+  /** Driver flags an office claim as "not delivered" inside the dispute window. */
+  disputeOfficeClaims: (packageIds: string[], reason?: string | null) => Promise<OfficeClaimResult>
   advanceStatus: (packageId: string, status: PackageStatus, opts?: { notes?: string }) => Promise<void>
   initiateDelivery: (packageId: string) => Promise<void>
   confirmDelivery: (packageId: string, deliveryCode: string) => Promise<void>
@@ -131,6 +195,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     packagesTotalCount: 0,
     hasMorePackages: false,
     offers: [],
+    officeIncoming: [],
     pendingTransfers: [],
     requestedTransfers: [],
     myTransfers: [],
@@ -139,6 +204,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     drivers: [],
     secureCodes: readRecord(SECURE_KEY),
     office: null,
+    companyId: null,
     vehicleServiceType: null,
     isPassengerOnly: false,
   })
@@ -234,11 +300,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     if (token === 'demo-token') {
       patch((prev) => ({
         offers: prev.offers.length > 0 ? prev.offers : [...DEMO_OFFERS],
+        officeIncoming: prev.officeIncoming,
         pendingTransfers: prev.pendingTransfers.length > 0 ? prev.pendingTransfers : [...DEMO_TRANSFERS],
         requestedTransfers: [],
         myTransfers: [],
         drivers: DEMO_DRIVERS,
         office: DEMO_OFFICE,
+        companyId: prev.companyId,
         vehicleServiceType: prev.vehicleServiceType ?? null,
         isPassengerOnly: prev.isPassengerOnly ?? false,
         lastSync: Date.now(),
@@ -246,8 +314,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return true
     }
     try {
-      const [offersRes, pendingRes, requestedRes, mineRes, driversRes, meRes] = await Promise.all([
+      const [offersRes, incomingRes, pendingRes, requestedRes, mineRes, driversRes, meRes] = await Promise.all([
         api.fetchAvailablePackages(token),
+        api.fetchOfficeIncomingPackages(token),
         api.fetchTransfersByStatus(token, 'PENDING'),
         api.fetchTransfersByStatus(token, 'REQUESTED'),
         api.fetchMyTransfers(token),
@@ -258,11 +327,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const isPassengerOnly = String(vehicleServiceType ?? '').toUpperCase() === 'PASSENGER'
       patch({
         offers: offersRes.availablePackages.items,
+        officeIncoming: incomingRes.officeIncomingPackages.items,
         pendingTransfers: pendingRes.transfersByStatus,
         requestedTransfers: requestedRes.transfersByStatus,
         myTransfers: mineRes.myTransfers,
         drivers: driversRes.searchUsers,
         office: meRes?.office ?? null,
+        companyId: meRes?.companyId ?? null,
         vehicleServiceType,
         isPassengerOnly,
         lastSync: Date.now(),
@@ -627,15 +698,35 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         onNext: (data) => {
           const notice = data.noticeCreated
           if (!notice) return
-          patch((prev) => {
-            // Deduplicate — the 60s sync may have already fetched this notice.
-            if (prev.notices.some((n) => n.viewer.id === notice.viewer.id)) return {}
-            return {
-              notices: [notice, ...prev.notices],
-              unread: prev.unread + 1,
+          const objected = isAssignmentObjectedNotice(notice.eventType)
+          const claimDisputed = isOfficeClaimDisputedNotice(notice.eventType)
+          // Deduplicate — the 60s sync may have already fetched this notice.
+          const alreadySeen = stateRef.current.notices.some((n) => n.viewer.id === notice.viewer.id)
+          if (!alreadySeen) {
+            patch((prev) => {
+              if (prev.notices.some((n) => n.viewer.id === notice.viewer.id)) return {}
+              return {
+                notices: [notice, ...prev.notices],
+                unread: prev.unread + 1,
+              }
+            })
+            if (objected || claimDisputed) {
+              const code = trackingCodeFromNotice(notice)
+              toast.warning(
+                code
+                  ? `Driver reported ${code} as ${claimDisputed ? 'not delivered' : 'not received'}`
+                  : notice.message || 'A driver disputed a handoff',
+              )
+            } else {
+              toast.info(notice.title)
             }
-          })
-          toast.info(notice.title)
+          }
+          // An objection does not change package status, but the assignment
+          // record and the dispute notice must appear immediately.
+          if (objected || claimDisputed) {
+            void loadWorkspace()
+            void loadNotices()
+          }
         },
         onError: () => {
           if (stop) return
@@ -653,7 +744,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       stop = true
       unsubscribe()
     }
-  }, [status, token, patch])
+  }, [status, token, patch, loadWorkspace, loadNotices])
 
   // ── Local key-value helpers (secure transfer codes) ────────────────
 
@@ -844,39 +935,155 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [token, runMutation, saveSecureCode, meId, patch],
   )
 
-  const assignDriver = useCallback(
-    async (packageId: string, driverId: string) => {
+  const assignPackagesToDriver = useCallback(
+    async (
+      packageIds: string[],
+      driverId: string,
+      opts?: { tripId?: string | null; notes?: string | null },
+    ): Promise<DriverAssignmentResult> => {
       ensurePackageActionsAllowed()
+      const ids = normalizeAssignmentPackageIds(packageIds)
+      if (ids.length === 0) throw new Error('Select at least one package to assign')
+      const driver = state.drivers.find((d) => d.id === driverId)
+      const driverName = driver
+        ? `${driver.firstName || ''} ${driver.lastName || ''}`.trim() || driver.email
+        : 'Driver'
+      const now = new Date().toISOString()
+      const deadline = new Date(Date.now() + 10 * 60_000).toISOString()
+      const batchId = `batch-${Date.now()}`
+      const optimisticAssignments = ids.map<DriverAssignment>((id) => ({
+        id: `asg-${Date.now()}-${id}`,
+        packageId: id,
+        driverId,
+        assignedBy: meId,
+        assignedAt: now,
+        acceptedAt: now,
+        objectionDeadline: deadline,
+        objectedAt: null,
+        objectionReason: null,
+        notes: opts?.notes ?? null,
+        batchId,
+      }))
+
       if (token === 'demo-token') {
-        const driver = state.drivers.find((d) => d.id === driverId)
-        const driverName = driver ? `${driver.firstName || ''} ${driver.lastName || ''}`.trim() : 'Assigned Driver'
         patch((prev) => ({
-          packages: prev.packages.map((p) => {
-            if (p.id !== packageId) return p
-            return {
-              ...p,
-              assignedDriver: driverName,
-              status: 'ASSIGNED_DRIVER',
-              events: [
-                {
-                  id: `evt-${Date.now()}`,
-                  eventType: 'DRIVER_ASSIGNED',
-                  actorId: meId,
-                  description: `${driverName} assigned for express route`,
-                  createdAt: new Date().toISOString(),
-                },
-                ...p.events,
-              ],
-            }
-          }),
+          packages: prev.packages.map((p) =>
+            ids.includes(p.id)
+              ? {
+                  ...p,
+                  assignedDriver: driverName,
+                  status: 'ASSIGNED_DRIVER' as const,
+                  driverAssignments: [
+                    ...(p.driverAssignments ?? []).filter((a) => !ids.includes(a.packageId)),
+                    ...optimisticAssignments.filter((a) => a.packageId === p.id),
+                  ],
+                  events: [
+                    {
+                      id: `evt-${Date.now()}-${p.id}`,
+                      eventType: 'DRIVER_ASSIGNED',
+                      actorId: meId,
+                      description: `Assigned to ${driverName} — the driver can object within 10 minutes`,
+                      createdAt: now,
+                    },
+                    ...p.events,
+                  ],
+                }
+              : p,
+          ),
         }))
-        toast.success('Driver assigned')
-        return
+        toast.success(`${ids.length} package${ids.length === 1 ? '' : 's'} assigned to ${driverName}`)
+        return { packages: [], assignments: optimisticAssignments }
       }
-      await runMutation(() => api.assignDriver(token!, packageId, driverId, meId))
-      toast.success('Driver assigned')
+
+      // runMutation refreshes packages + operational data on success. Patch the
+      // visible rows immediately too, so the assignment is reflected before the
+      // background reload completes.
+      const result = await runMutation(() =>
+        api.assignPackagesToDriver(token!, ids, driverId, opts?.tripId ?? null, opts?.notes ?? null),
+      )
+      patch((prev) => ({
+        packages: prev.packages.map((p) =>
+          ids.includes(p.id)
+            ? {
+                ...p,
+                assignedDriver: driverName,
+                status: 'ASSIGNED_DRIVER' as const,
+                driverAssignments: [
+                  ...(p.driverAssignments ?? []).filter((a) => !ids.includes(a.packageId)),
+                  ...optimisticAssignments.filter((a) => a.packageId === p.id),
+                ],
+                events: [
+                  {
+                    id: `evt-${Date.now()}-${p.id}`,
+                    eventType: 'DRIVER_ASSIGNED',
+                    actorId: meId,
+                    description: `Assigned to ${driverName} — the driver can object within 10 minutes`,
+                    createdAt: now,
+                  },
+                  ...p.events,
+                ],
+              }
+            : p,
+        ),
+      }))
+      toast.success(`${ids.length} package${ids.length === 1 ? '' : 's'} assigned to ${driverName}`)
+      return result.assignPackagesToDriver
     },
-    [token, meId, runMutation, state.drivers, patch],
+    [token, meId, state.drivers, patch, runMutation, ensurePackageActionsAllowed],
+  )
+
+  const objectToDriverAssignments = useCallback(
+    async (packageIds: string[], reason?: string | null): Promise<DriverAssignmentResult> => {
+      ensurePackageActionsAllowed()
+      const ids = normalizeAssignmentPackageIds(packageIds)
+      if (ids.length === 0) throw new Error('Select at least one assignment to object to')
+      if (token === 'demo-token') {
+        toast.success('Marked as not received')
+        return { packages: [], assignments: [] }
+      }
+      const result = await runMutation(() => api.objectToDriverAssignments(token!, ids, reason ?? null))
+      toast.success('Marked as not received — the assigning worker was notified')
+      return result.objectToDriverAssignments
+    },
+    [token, runMutation, ensurePackageActionsAllowed],
+  )
+
+  const claimOfficePackages = useCallback(
+    async (packageIds: string[], notes?: string | null): Promise<OfficeClaimResult> => {
+      ensurePackageActionsAllowed()
+      const ids = normalizeClaimPackageIds(packageIds)
+      if (ids.length === 0) throw new Error('Select at least one incoming package to claim')
+      if (token === 'demo-token') {
+        patch((prev) => ({
+          officeIncoming: prev.officeIncoming.filter((p) => !ids.includes(p.id)),
+        }))
+        toast.success(`${ids.length} package${ids.length === 1 ? '' : 's'} claimed from driver`)
+        return { packages: [], claims: [] }
+      }
+      const result = await runMutation(() =>
+        api.claimOfficePackagesFromDriver(token!, ids, notes ?? null))
+      patch((prev) => ({
+        officeIncoming: prev.officeIncoming.filter((p) => !ids.includes(p.id)),
+      }))
+      toast.success(`${ids.length} package${ids.length === 1 ? '' : 's'} claimed from driver`)
+      return result.claimOfficePackagesFromDriver
+    },
+    [token, runMutation, patch, ensurePackageActionsAllowed],
+  )
+
+  const disputeOfficeClaims = useCallback(
+    async (packageIds: string[], reason?: string | null): Promise<OfficeClaimResult> => {
+      const ids = normalizeClaimPackageIds(packageIds)
+      if (ids.length === 0) throw new Error('Select at least one claim to dispute')
+      if (token === 'demo-token') {
+        toast.success('Marked as not delivered — the claiming worker was notified')
+        return { packages: [], claims: [] }
+      }
+      const result = await runMutation(() => api.disputeOfficeClaims(token!, ids, reason ?? null))
+      toast.success('Marked as not delivered — the claiming worker was notified')
+      return result.disputeOfficeClaims
+    },
+    [token, runMutation],
   )
 
   const advanceStatus = useCallback(
@@ -1114,7 +1321,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       acceptTransfer,
       claimPackage,
       createPackage,
-      assignDriver,
+      assignPackagesToDriver,
+      objectToDriverAssignments,
+      claimOfficePackages,
+      disputeOfficeClaims,
       advanceStatus,
       initiateDelivery,
       confirmDelivery,
@@ -1130,7 +1340,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       getSecureCode,
     }),
     [
-      state, refresh, goToPage, acceptTransfer, claimPackage, createPackage, assignDriver, advanceStatus,
+      state, refresh, goToPage, acceptTransfer, claimPackage, createPackage, assignPackagesToDriver,
+      objectToDriverAssignments, claimOfficePackages, disputeOfficeClaims, advanceStatus,
       initiateDelivery, confirmDelivery, regenerateDeliveryCode, createTransferForPackages,
       cancelTransfer, confirmTransfer, rejectTransfer, regenerateTransferCode, markRead, markAllRead,
       saveSecureCode, getSecureCode,

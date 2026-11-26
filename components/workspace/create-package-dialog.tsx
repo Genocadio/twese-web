@@ -17,7 +17,7 @@ import { useWorkspace } from '@/lib/store'
 import { useAuth } from '@/lib/auth'
 import type { CompanyOffice, DeliveryType, TransferRuleType } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { searchLocations, uploadFile } from '@/lib/api'
+import { fetchOffices, searchLocations, uploadFile } from '@/lib/api'
 import type { TripLocation } from '@/lib/api'
 import { CodeRevealDialog } from './dialogs'
 import { DriverPickerDialog } from './driver-picker-dialog'
@@ -198,6 +198,11 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const [destName, setDestName] = useState('')
   const [destCoords, setDestCoords] = useState<[number, number]>([0, 0])
   const [destPlaceId, setDestPlaceId] = useState<string | null>(null)
+  // When the destination is one of our offices, attach its stable location id so
+  // that office's workers see the package in their incoming queue immediately.
+  const [companyOffices, setCompanyOffices] = useState<CompanyOffice[]>([])
+  const [destOfficeLocationId, setDestOfficeLocationId] = useState<string | null>(null)
+  const companyId = workspace.companyId
   const [weight, setWeight] = useState('')
   const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
@@ -226,6 +231,25 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
       attachmentsRef.current.forEach((a) => URL.revokeObjectURL(a.previewUrl))
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    if (!companyId || !token || token === 'demo-token') {
+      setCompanyOffices([])
+      return
+    }
+    void fetchOffices(token, companyId)
+      .then((offices) => {
+        if (active) setCompanyOffices(offices)
+      })
+      .catch(() => {
+        // Office picker is optional — a free-text destination still works.
+        if (active) setCompanyOffices([])
+      })
+    return () => {
+      active = false
+    }
+  }, [companyId, token])
 
   const startUpload = useCallback(
     async (attachment: MediaAttachment) => {
@@ -333,7 +357,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         sender: { role: 'SENDER', name: senderName.trim(), phone: senderPhone.trim() || null },
         receiver: { role: 'RECEIVER', name: receiverName.trim(), phone: receiverPhone.trim() },
         origin: { type: 'ORIGIN', latitude: originCoords[0], longitude: originCoords[1], placeName: originName.trim(), placeId: originPlaceId, officeLocationId: originOfficeLocationId },
-        destination: { type: 'DESTINATION', latitude: destCoords[0], longitude: destCoords[1], placeName: destName.trim(), placeId: destPlaceId },
+        destination: { type: 'DESTINATION', latitude: destCoords[0], longitude: destCoords[1], placeName: destName.trim(), placeId: destPlaceId, officeLocationId: destOfficeLocationId },
         details: {
           weight: weight ? num(weight) : null,
           category: category.trim() || null,
@@ -423,14 +447,49 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                 <p className="text-xs font-medium text-muted-foreground">Destination</p>
                 <LocationSuggestionInput
                   value={destName}
-                  onChange={setDestName}
+                  onChange={(value) => {
+                    setDestName(value)
+                    setDestOfficeLocationId(null)
+                  }}
                   onLocationSelect={(loc) => {
                     setDestCoords([loc.latitude, loc.longitude])
                     setDestPlaceId(loc.place_id ?? null)
+                    setDestOfficeLocationId(null)
                   }}
                   placeholder="Drop-off location"
                   icon={<MapPin className="size-3.5" />}
                 />
+                {companyOffices.length > 0 && (
+                  <select
+                    value={destOfficeLocationId ?? ''}
+                    onChange={(event) => {
+                      const officeLocationId = event.target.value || null
+                      setDestOfficeLocationId(officeLocationId)
+                      const selected = companyOffices.find((o) => o.officeLocationId === officeLocationId)
+                      if (selected) {
+                        const label = selected.customName || selected.googlePlaceName || selected.name || selected.address || ''
+                        if (label) setDestName(label)
+                        if (selected.latitude != null && selected.longitude != null) {
+                          setDestCoords([selected.latitude, selected.longitude])
+                        }
+                        setDestPlaceId(selected.placeId)
+                      }
+                    }}
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                    aria-label="Destination office"
+                  >
+                    <option value="">Custom drop-off location</option>
+                    {companyOffices.map((officeOption) => (
+                      <option
+                        key={officeOption.id}
+                        value={officeOption.officeLocationId ?? ''}
+                        disabled={!officeOption.officeLocationId}
+                      >
+                        {officeOption.customName || officeOption.googlePlaceName || officeOption.name || 'Office'}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 

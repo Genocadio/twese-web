@@ -21,7 +21,7 @@ import { toPackageItem } from '@/lib/api'
 import { CodePromptDialog, CodeRevealDialog, ConfirmDialog } from './dialogs'
 import { PackageDetail } from './package-detail'
 
-type Tab = 'transfers' | 'offers'
+type Tab = 'transfers' | 'offers' | 'incoming'
 
 /**
  * Minimal placeholder used to open the detail drawer for a package we only
@@ -76,6 +76,7 @@ export function CustodyInbox({
   const [viewOffer, setViewOffer] = useState<DeliveryPackage | null>(null)
   const [viewTransferPackages, setViewTransferPackages] = useState<Transfer | null>(null)
   const [viewTransferPackage, setViewTransferPackage] = useState<PackageItem | null>(null)
+  const [selectedIncoming, setSelectedIncoming] = useState<string[]>([])
 
   // Only show transfers initiated by drivers (acceptorType=WORKER) —
   // worker→driver transfers show in the mobile app, not here.
@@ -95,7 +96,8 @@ export function CustodyInbox({
     offer.transfers.some((t) => t.status === 'PENDING' || t.status === 'REQUESTED')
   )
   const offerCount = transferOffers.length
-  const badgeCount = incoming.length + requestedByMe.length
+  const incomingOffice = workspace.officeIncoming
+  const badgeCount = incoming.length + requestedByMe.length + incomingOffice.length
 
   // Look up PackageItem from a transfer's package links — checks my packages
   // first, then the available-offers list.
@@ -160,6 +162,24 @@ export function CustodyInbox({
     }
   }
 
+  async function claimIncoming(packageIds: string[]) {
+    if (packageIds.length === 0) return
+    setBusyId(`claim-${packageIds.join(',')}`)
+    try {
+      await workspace.claimOfficePackages(packageIds)
+      setSelectedIncoming((prev) => prev.filter((id) => !packageIds.includes(id)))
+    } catch {
+      /* toasted */
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function toggleIncoming(packageId: string) {
+    setSelectedIncoming((prev) =>
+      prev.includes(packageId) ? prev.filter((id) => id !== packageId) : [...prev, packageId])
+  }
+
   async function confirmRun() {
     if (!confirm) return
     setBusyId('confirm')
@@ -221,6 +241,15 @@ export function CustodyInbox({
                   )}
                 >
                   New offers ({offerCount})
+                </button>
+                <button
+                  onClick={() => setTab('incoming')}
+                  className={cn(
+                    'flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    tab === 'incoming' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Incoming ({incomingOffice.length})
                 </button>
               </div>
             </div>
@@ -351,6 +380,86 @@ export function CustodyInbox({
                               <Badge variant="outline" className="flex-1 items-center justify-center border-violet-200 bg-violet-50 text-[10px] text-violet-700">
                                 Requested
                               </Badge>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              )}
+
+              {tab === 'incoming' && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      Driver-held packages addressed to your office. Claim them without waiting for a transfer.
+                    </p>
+                    {!isPassengerOnly && selectedIncoming.length > 0 && (
+                      <Button
+                        size="sm"
+                        className="shrink-0 bg-[#1f2523] text-white hover:bg-[#343b37]"
+                        disabled={Boolean(busyId?.startsWith('claim-'))}
+                        onClick={() => void claimIncoming(selectedIncoming)}
+                      >
+                        {Boolean(busyId?.startsWith('claim-')) ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                        Claim {selectedIncoming.length}
+                      </Button>
+                    )}
+                  </div>
+                  {incomingOffice.length === 0 ? (
+                    <div className="py-12 text-center">
+                      <p className="text-xs font-medium text-muted-foreground">No incoming packages for your office.</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground/75">Packages addressed here while a driver holds them will appear here.</p>
+                    </div>
+                  ) : (
+                    incomingOffice.map((pkg) => {
+                      const receiver = pkg.people.find((person) => person.role === 'RECEIVER')
+                      const destination = pkg.locations.find((location) => location.type === 'DESTINATION')
+                      const selected = selectedIncoming.includes(pkg.id)
+                      return (
+                        <div key={pkg.id} className="rounded-xl border border-border bg-card p-3 shadow-2xs">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-start gap-2">
+                              {!isPassengerOnly && (
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5 size-4 shrink-0 accent-[#1f2523]"
+                                  checked={selected}
+                                  onChange={() => toggleIncoming(pkg.id)}
+                                  aria-label={`Select ${pkg.trackingCode}`}
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-mono text-xs font-semibold">{pkg.trackingCode}</p>
+                                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                  {receiver?.name ?? 'Receiver'} · {destination?.placeName ?? 'Destination'}
+                                </p>
+                              </div>
+                            </div>
+                            <Badge variant="outline" className={cn('shrink-0 text-[10px]', statusClass(pkg.status))}>
+                              {statusLabel(pkg.status)}
+                            </Badge>
+                          </div>
+                          <div className="mt-3 flex gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="flex-1 text-xs"
+                              onClick={() => setViewTransferPackage(toPackageItem(pkg, meId))}
+                            >
+                              View details
+                            </Button>
+                            {!isPassengerOnly && (
+                              <Button
+                                size="sm"
+                                className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
+                                disabled={busyId === `claim-${pkg.id}`}
+                                onClick={() => void claimIncoming([pkg.id])}
+                              >
+                                {busyId === `claim-${pkg.id}` ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                                Claim
+                              </Button>
                             )}
                           </div>
                         </div>

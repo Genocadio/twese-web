@@ -6,8 +6,10 @@ import type {
   DeliveryCodeResult,
   DeliveryPackage,
   DeliveryPackagePage,
+  DriverAssignmentResult,
   MyCompany,
   Notice,
+  OfficeClaimResult,
   PackageCreation,
   PackageItem,
   PackageStatus,
@@ -30,6 +32,21 @@ const TRANSFER_FIELDS = `
   createdAt updatedAt
 `
 
+// Direct office -> driver assignments (accepted immediately, objectable for
+// ten minutes). Selected on every package query so the workspace can show an
+// objection/dispute even in list rows.
+const DRIVER_ASSIGNMENT_FIELDS = `
+  id packageId driverId assignedBy assignedAt acceptedAt objectionDeadline
+  objectedAt objectionReason notes batchId
+`
+
+// Direct destination-office claims from drivers. Selected on list and detail
+// queries so an unresolved "not delivered" dispute is always visible.
+const OFFICE_CLAIM_FIELDS = `
+  id packageId driverId claimedBy officeLocationId claimedAt disputeDeadline
+  disputedAt disputeReason notes
+`
+
 // Slim selection for list views: skips events/custody/media. The old full
 // tree made every list item pull its whole history — for a 200-package page
 // that was thousands of nested rows per request. Detail views use
@@ -40,6 +57,8 @@ const PACKAGE_LIST_FIELDS = `
   people { id role userId name phone }
   locations { id type latitude longitude placeName placeId officeLocationId }
   details { category description fragile weight length width height declaredValue }
+  driverAssignments { ${DRIVER_ASSIGNMENT_FIELDS} }
+  officeClaims { ${OFFICE_CLAIM_FIELDS} }
   transfers { ${TRANSFER_FIELDS} }
   createdAt updatedAt
 `
@@ -55,6 +74,8 @@ const PACKAGE_FIELDS = `
   }
   events { id eventType actorId description createdAt }
   custody { id fromEntity toEntity timestamp notes }
+  driverAssignments { ${DRIVER_ASSIGNMENT_FIELDS} }
+  officeClaims { ${OFFICE_CLAIM_FIELDS} }
   transfers { ${TRANSFER_FIELDS} }
   createdAt updatedAt
 `
@@ -434,6 +455,25 @@ export function fetchAvailablePackages(token: string, size = 25): Promise<{ avai
   )
 }
 
+/**
+ * Driver-held packages whose destination office matches the authenticated
+ * worker's office. These can be claimed without a driver-created transfer.
+ */
+export function fetchOfficeIncomingPackages(token: string, size = 25): Promise<{ officeIncomingPackages: DeliveryPackagePage }> {
+  return gql<{ officeIncomingPackages: DeliveryPackagePage }>(
+    {
+      query: `query OfficeIncomingPackages($size: Int) {
+        officeIncomingPackages(page: 0, size: $size) {
+          items { ${PACKAGE_LIST_FIELDS} }
+          totalCount totalPages currentPage
+        }
+      }`,
+      variables: { size },
+      token,
+    },
+  )
+}
+
 export function fetchPackageById(token: string, packageId: string): Promise<{ package: DeliveryPackage }> {
   return gql<{ package: DeliveryPackage }>(
     {
@@ -588,6 +628,7 @@ export function addPackagesToTransfer(token: string, transferId: string, package
   )
 }
 
+/** Legacy single-package mutation — kept for compatibility; the workspace uses bulk assignment. */
 export function assignDriver(token: string, packageId: string, driverId: string, assignedBy: string, notes?: string): Promise<{ assignDriver: DeliveryPackage }> {
   return gql<{ assignDriver: DeliveryPackage }>(
     {
@@ -595,6 +636,104 @@ export function assignDriver(token: string, packageId: string, driverId: string,
         assignDriver(input: $input) { id trackingCode status }
       }`,
       variables: { input: { packageId, driverId, assignedBy, notes: notes ?? null } },
+      token,
+    },
+  )
+}
+
+/**
+ * Directly assign several packages to one driver. Custody and status move at
+ * assignment time — no transfer offer for the driver to accept.
+ */
+export function assignPackagesToDriver(
+  token: string,
+  packageIds: string[],
+  driverId: string,
+  tripId?: string | null,
+  notes?: string | null,
+): Promise<{ assignPackagesToDriver: DriverAssignmentResult }> {
+  return gql<{ assignPackagesToDriver: DriverAssignmentResult }>(
+    {
+      query: `mutation AssignPackagesToDriver($input: AssignPackagesToDriverInput!) {
+        assignPackagesToDriver(input: $input) {
+          packages { ${PACKAGE_LIST_FIELDS} }
+          assignments { ${DRIVER_ASSIGNMENT_FIELDS} }
+        }
+      }`,
+      variables: {
+        input: {
+          packageIds,
+          driverId,
+          tripId: tripId ?? null,
+          notes: notes ?? null,
+        },
+      },
+      token,
+    },
+  )
+}
+
+/** Driver flags one or more assignments as "not received" inside the objection window. */
+export function objectToDriverAssignments(
+  token: string,
+  packageIds: string[],
+  reason?: string | null,
+): Promise<{ objectToDriverAssignments: DriverAssignmentResult }> {
+  return gql<{ objectToDriverAssignments: DriverAssignmentResult }>(
+    {
+      query: `mutation ObjectToDriverAssignments($input: ObjectToDriverAssignmentsInput!) {
+        objectToDriverAssignments(input: $input) {
+          packages { ${PACKAGE_LIST_FIELDS} }
+          assignments { ${DRIVER_ASSIGNMENT_FIELDS} }
+        }
+      }`,
+      variables: { input: { packageIds, reason: reason ?? null } },
+      token,
+    },
+  )
+}
+
+/** Destination-office worker claims packages directly from their drivers. */
+export function claimOfficePackagesFromDriver(
+  token: string,
+  packageIds: string[],
+  notes?: string | null,
+): Promise<{ claimOfficePackagesFromDriver: OfficeClaimResult }> {
+  return gql<{ claimOfficePackagesFromDriver: OfficeClaimResult }>(
+    {
+      query: `mutation ClaimOfficePackagesFromDriver($input: ClaimOfficePackagesInput!) {
+        claimOfficePackagesFromDriver(input: $input) {
+          packages { ${PACKAGE_LIST_FIELDS} }
+          claims {
+            id packageId driverId claimedBy officeLocationId claimedAt disputeDeadline
+            disputedAt disputeReason notes
+          }
+        }
+      }`,
+      variables: { input: { packageIds, notes: notes ?? null } },
+      token,
+    },
+  )
+}
+
+/** Driver reports one or more office claims as "not delivered" inside the dispute window. */
+export function disputeOfficeClaims(
+  token: string,
+  packageIds: string[],
+  reason?: string | null,
+): Promise<{ disputeOfficeClaims: OfficeClaimResult }> {
+  return gql<{ disputeOfficeClaims: OfficeClaimResult }>(
+    {
+      query: `mutation DisputeOfficeClaims($input: DisputeOfficeClaimsInput!) {
+        disputeOfficeClaims(input: $input) {
+          packages { ${PACKAGE_LIST_FIELDS} }
+          claims {
+            id packageId driverId claimedBy officeLocationId claimedAt disputeDeadline
+            disputedAt disputeReason notes
+          }
+        }
+      }`,
+      variables: { input: { packageIds, reason: reason ?? null } },
       token,
     },
   )
@@ -741,6 +880,8 @@ export function toPackageItem(pkg: DeliveryPackage, meId: string): PackageItem {
     isMine: current?.userId === meId,
     isCreator: pkg.creatorId === meId,
     openTransfer,
+    driverAssignments: pkg.driverAssignments ?? [],
+    officeClaims: pkg.officeClaims ?? [],
     events: pkg.events ?? [],
     custody: pkg.custody ?? [],
     updatedAt: pkg.updatedAt,
