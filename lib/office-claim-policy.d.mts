@@ -15,4 +15,17 @@ export declare function isClaimFinal(
   nowMs?: number,
 ): boolean;
 
+export interface OfficeDirectionInput {
+  originOfficeLocationId?: string | null;
+  destinationOfficeLocationId?: string | null;
+  status?: string;
+}
+
+export declare function isOfficeClaimable(pkg: OfficeDirectionInput | null | undefined): boolean;
+
+export declare function packageOfficeDirections(
+  pkg: OfficeDirectionInput | null | undefined,
+  officeLocationId: string | null | undefined,
+): { incoming: boolean; outgoing: boolean };
+
 export declare function normalizeClaimPackageIds(ids: readonly unknown[] | null | undefined): string[];

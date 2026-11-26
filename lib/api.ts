@@ -456,19 +456,48 @@ export function fetchAvailablePackages(token: string, size = 25): Promise<{ avai
 }
 
 /**
- * Driver-held packages whose destination office matches the authenticated
- * worker's office. These can be claimed without a driver-created transfer.
+ * Packages whose destination office matches the authenticated worker's office.
+ * Driver-held ones can be claimed without a driver-created transfer.
  */
-export function fetchOfficeIncomingPackages(token: string, size = 25): Promise<{ officeIncomingPackages: DeliveryPackagePage }> {
+export function fetchOfficeIncomingPackages(
+  token: string,
+  size = 25,
+  officeLocationId?: string | null,
+  page = 0,
+): Promise<{ officeIncomingPackages: DeliveryPackagePage }> {
   return gql<{ officeIncomingPackages: DeliveryPackagePage }>(
     {
-      query: `query OfficeIncomingPackages($size: Int) {
-        officeIncomingPackages(page: 0, size: $size) {
+      query: `query OfficeIncomingPackages($page: Int, $size: Int, $officeLocationId: ID) {
+        officeIncomingPackages(page: $page, size: $size, officeLocationId: $officeLocationId) {
           items { ${PACKAGE_LIST_FIELDS} }
           totalCount totalPages currentPage
         }
       }`,
-      variables: { size },
+      variables: { page, size, officeLocationId: officeLocationId ?? null },
+      token,
+    },
+  )
+}
+
+/**
+ * Packages created from the worker's office. Unlike `myPackages`, this stays
+ * visible after the office hands the package to a driver.
+ */
+export function fetchOfficeOutgoingPackages(
+  token: string,
+  size = 25,
+  officeLocationId?: string | null,
+  page = 0,
+): Promise<{ officeOutgoingPackages: DeliveryPackagePage }> {
+  return gql<{ officeOutgoingPackages: DeliveryPackagePage }>(
+    {
+      query: `query OfficeOutgoingPackages($page: Int, $size: Int, $officeLocationId: ID) {
+        officeOutgoingPackages(page: $page, size: $size, officeLocationId: $officeLocationId) {
+          items { ${PACKAGE_LIST_FIELDS} }
+          totalCount totalPages currentPage
+        }
+      }`,
+      variables: { page, size, officeLocationId: officeLocationId ?? null },
       token,
     },
   )
@@ -698,6 +727,7 @@ export function claimOfficePackagesFromDriver(
   token: string,
   packageIds: string[],
   notes?: string | null,
+  officeLocationId?: string | null,
 ): Promise<{ claimOfficePackagesFromDriver: OfficeClaimResult }> {
   return gql<{ claimOfficePackagesFromDriver: OfficeClaimResult }>(
     {
@@ -710,7 +740,7 @@ export function claimOfficePackagesFromDriver(
           }
         }
       }`,
-      variables: { input: { packageIds, notes: notes ?? null } },
+      variables: { input: { packageIds, notes: notes ?? null, officeLocationId: officeLocationId ?? null } },
       token,
     },
   )
@@ -868,6 +898,8 @@ export function toPackageItem(pkg: DeliveryPackage, meId: string): PackageItem {
     receiver: receiver?.name ?? 'Receiver',
     origin: origin?.placeName ?? 'Origin',
     destination: destination?.placeName ?? 'Destination',
+    originOfficeLocationId: origin?.officeLocationId ?? null,
+    destinationOfficeLocationId: destination?.officeLocationId ?? null,
     weight: weightLabel(pkg.details?.weight ?? null),
     category: pkg.details?.category ?? null,
     description: pkg.details?.description ?? null,

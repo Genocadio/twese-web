@@ -23,10 +23,11 @@ import { Input } from '@/components/ui/input'
 import { useAuth } from '@/lib/auth'
 import { useWorkspace } from '@/lib/store'
 import { statusClass, statusLabel, TRANSFER_RULE_LABEL } from '@/lib/status'
+import { isOfficeClaimable, packageOfficeDirections } from '@/lib/office-claim-policy.mjs'
 import { timeAgo } from '@/lib/format'
 import type { PackageItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { CustodyInbox } from '@/components/workspace/inbox'
+import { CustodyInbox, stubPackageItem } from '@/components/workspace/inbox'
 import { PackageDetail } from '@/components/workspace/package-detail'
 import { CreatePackageDialog } from '@/components/workspace/create-package-dialog'
 import { CodePromptDialog, ConfirmDialog } from '@/components/workspace/dialogs'
@@ -94,7 +95,11 @@ export function PackageWorkspace() {
     return items
   }, [workspace.packages, query, filter])
 
-  const selected = workspace.packages.find((item) => item.id === selectedId) ?? null
+  const selected =
+    workspace.packages.find((item) => item.id === selectedId) ??
+    (workspace.focusedPackageId && workspace.focusedPackageId === selectedId
+      ? stubPackageItem(workspace.focusedPackageId)
+      : null)
 
   // Quick actions rendered inline on list rows or detail header
   const [deliverItem, setDeliverItem] = useState<PackageItem | null>(null)
@@ -112,6 +117,11 @@ export function PackageWorkspace() {
     (item.isMine || item.currentCustodian?.role === 'OFFICE' || item.currentCustodian?.role === 'WORKER') &&
     ['CREATED', 'ORIGIN_OFFICE', 'ACCEPTED'].includes(item.status) &&
     !item.openTransfer
+
+  function openPackage(id: string) {
+    setSelectedId(id)
+    if (workspace.focusedPackageId) workspace.clearFocusedPackage()
+  }
 
   async function runQuickDeliver() {
     if (!deliverItem) return
@@ -144,6 +154,13 @@ export function PackageWorkspace() {
   useEffect(() => {
     setSelectedIds((prev) => (prev.length === 0 ? prev : []))
   }, [workspace.packagesPage])
+
+  // A notice can point at a package outside the current page. Opening it from
+  // the notification feed selects it directly; PackageDetail then fetches the
+  // full record by id, so a slim stub is enough to start.
+  useEffect(() => {
+    if (workspace.focusedPackageId) setSelectedId(workspace.focusedPackageId)
+  }, [workspace.focusedPackageId])
 
   const assignableIds = useMemo(
     () => filtered.filter(canAssignDriver).map((item) => item.id),
@@ -213,7 +230,11 @@ export function PackageWorkspace() {
     ).length
   }, [workspace.offers])
 
-  const totalInboxBadge = incomingTransfersCount + offersCount
+  const officeIncomingCount = useMemo(
+    () => workspace.officeIncoming.filter(isOfficeClaimable).length,
+    [workspace.officeIncoming],
+  )
+  const totalInboxBadge = incomingTransfersCount + offersCount + officeIncomingCount
 
   // Discrete pagination over the server-side package pages
   const page = workspace.packagesPage
@@ -385,16 +406,17 @@ export function PackageWorkspace() {
           ) : (
             filtered.map((item) => {
               const isSelected = item.id === selectedId
+              const directions = packageOfficeDirections(item, workspace.office?.officeLocationId)
               return (
                 <div
                   key={item.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => openPackage(item.id)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
-                      setSelectedId(item.id)
+                      openPackage(item.id)
                     }
                   }}
                   className={cn(
@@ -449,6 +471,16 @@ export function PackageWorkspace() {
                     {item.openTransfer && (
                       <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
                         Transfer pending
+                      </span>
+                    )}
+                    {directions.incoming && (
+                      <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
+                        To your office
+                      </span>
+                    )}
+                    {directions.outgoing && (
+                      <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
+                        From your office
                       </span>
                     )}
                   </div>
@@ -591,7 +623,10 @@ export function PackageWorkspace() {
         ) : selected ? (
           <PackageDetail
             item={selected}
-            onClose={() => setSelectedId(null)}
+            onClose={() => {
+              setSelectedId(null)
+              if (workspace.focusedPackageId) workspace.clearFocusedPackage()
+            }}
             inline={true}
             onDeliver={setDeliverItem}
             onConfirmDelivery={setConfirmItem}

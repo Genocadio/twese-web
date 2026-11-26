@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/auth'
 import { useWorkspace } from '@/lib/store'
 import { fetchPackageById, toPackageItem } from '@/lib/api'
+import { packageOfficeDirections } from '@/lib/office-claim-policy.mjs'
 import {
   ACCEPTOR_LABEL,
   RULE_TONE,
@@ -84,6 +85,7 @@ export function PackageDetail({
   const pkg = full ?? item
   const meId = user?.id ?? ''
   const t = pkg.openTransfer
+  const officeDirections = packageOfficeDirections(pkg, workspace.office?.officeLocationId)
 
   const officeDeliver = (p: PackageItem) =>
     ['DESTINATION_OFFICE', 'READY_FOR_COLLECTION'].includes(p.status)
@@ -138,6 +140,12 @@ export function PackageDetail({
               <Badge variant="outline" className="hidden font-mono text-[10px] uppercase text-muted-foreground sm:inline-flex">
                 {pkg.deliveryType}
               </Badge>
+              {officeDirections.incoming && (
+                <Badge variant="outline" className="text-[10px] text-sky-700">Coming to your office</Badge>
+              )}
+              {officeDirections.outgoing && (
+                <Badge variant="outline" className="text-[10px] text-violet-700">Created from your office</Badge>
+              )}
             </div>
             <p className="mt-0.5 truncate text-sm text-muted-foreground">
               {pkg.receiver} · {pkg.origin} → {pkg.destination}

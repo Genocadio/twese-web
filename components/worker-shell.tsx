@@ -9,6 +9,7 @@ import 'react-toastify/dist/ReactToastify.css'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DENIED_PORTAL_ROLES, useAuth } from '@/lib/auth'
+import { packageIdFromNotice } from '@/lib/notice-link-policy.mjs'
 import { useWorkspace } from '@/lib/store'
 import { LoginScreen } from '@/components/login-screen'
 import { OnboardingGate } from '@/components/onboarding'
@@ -212,6 +213,9 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
                         key={notice.id}
                         onClick={() => {
                           if (!notice.viewer.readAt) void workspace.markRead(notice.viewer.id)
+                          const packageId = packageIdFromNotice(notice)
+                          if (packageId) workspace.openPackageFromNotice(packageId)
+                          setNoticeOpen(false)
                         }}
                         className="flex w-full gap-3 rounded-xl p-3 text-left transition-colors hover:bg-muted cursor-pointer active:bg-muted/70"
                       >

@@ -336,6 +336,9 @@ export interface PackageItem {
   receiver: string
   origin: string
   destination: string
+  /** Stable office-location IDs used by office-scoped queues and badges. */
+  originOfficeLocationId?: string | null
+  destinationOfficeLocationId?: string | null
   weight: string | null
   category: string | null
   description: string | null

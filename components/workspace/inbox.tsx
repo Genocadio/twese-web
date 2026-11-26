@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, Inbox, KeyRound, Loader2, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Inbox, KeyRound, Loader2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/auth'
@@ -18,10 +18,54 @@ import { timeAgo } from '@/lib/format'
 import type { DeliveryPackage, PackageItem, Transfer } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { toPackageItem } from '@/lib/api'
+import { isOfficeClaimable, packageOfficeDirections } from '@/lib/office-claim-policy.mjs'
+import { officePageRange } from '@/lib/office-queue-policy.mjs'
 import { CodePromptDialog, CodeRevealDialog, ConfirmDialog } from './dialogs'
 import { PackageDetail } from './package-detail'
 
-type Tab = 'transfers' | 'offers' | 'incoming'
+type Tab = 'transfers' | 'offers' | 'incoming' | 'outgoing'
+
+function OfficePager({
+  page,
+  totalPages,
+  totalCount,
+  onNavigate,
+}: {
+  page: number
+  totalPages: number
+  totalCount: number
+  onNavigate: (page: number) => Promise<void>
+}) {
+  if (totalPages <= 1) return null
+  const range = officePageRange(page, totalCount, 25)
+  const navButton =
+    'grid size-7 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer'
+  return (
+    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+      <button
+        type="button"
+        className={navButton}
+        disabled={!range.hasPrevious}
+        aria-label="Previous office page"
+        onClick={() => void onNavigate(page - 1)}
+      >
+        <ChevronLeft className="size-3.5" />
+      </button>
+      <span className="font-mono">
+        {range.from}–{range.to} of {range.total}
+      </span>
+      <button
+        type="button"
+        className={navButton}
+        disabled={!range.hasNext}
+        aria-label="Next office page"
+        onClick={() => void onNavigate(page + 1)}
+      >
+        <ChevronRight className="size-3.5" />
+      </button>
+    </div>
+  )
+}
 
 /**
  * Minimal placeholder used to open the detail drawer for a package we only
@@ -29,7 +73,7 @@ type Tab = 'transfers' | 'offers' | 'incoming'
  * state). PackageDetail fetches the full package by id on open and replaces
  * this stub's data.
  */
-function stubPackageItem(packageId: string): PackageItem {
+export function stubPackageItem(packageId: string): PackageItem {
   return {
     id: packageId,
     trackingCode: '…',
@@ -97,7 +141,9 @@ export function CustodyInbox({
   )
   const offerCount = transferOffers.length
   const incomingOffice = workspace.officeIncoming
-  const badgeCount = incoming.length + requestedByMe.length + incomingOffice.length
+  const outgoingOffice = workspace.officeOutgoing
+  const claimableIncoming = incomingOffice.filter(isOfficeClaimable)
+  const badgeCount = incoming.length + requestedByMe.length + claimableIncoming.length
 
   // Look up PackageItem from a transfer's package links — checks my packages
   // first, then the available-offers list.
@@ -163,11 +209,13 @@ export function CustodyInbox({
   }
 
   async function claimIncoming(packageIds: string[]) {
-    if (packageIds.length === 0) return
-    setBusyId(`claim-${packageIds.join(',')}`)
+    const claimableIds = packageIds.filter((id) =>
+      incomingOffice.some((pkg) => pkg.id === id && isOfficeClaimable(toPackageItem(pkg, meId))))
+    if (claimableIds.length === 0) return
+    setBusyId(`claim-${claimableIds.join(',')}`)
     try {
-      await workspace.claimOfficePackages(packageIds)
-      setSelectedIncoming((prev) => prev.filter((id) => !packageIds.includes(id)))
+      await workspace.claimOfficePackages(claimableIds)
+      setSelectedIncoming((prev) => prev.filter((id) => !claimableIds.includes(id)))
     } catch {
       /* toasted */
     } finally {
@@ -249,7 +297,16 @@ export function CustodyInbox({
                     tab === 'incoming' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
-                  Incoming ({incomingOffice.length})
+                  Incoming ({claimableIncoming.length})
+                </button>
+                <button
+                  onClick={() => setTab('outgoing')}
+                  className={cn(
+                    'flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    tab === 'outgoing' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  From my office ({outgoingOffice.length})
                 </button>
               </div>
             </div>
@@ -393,7 +450,7 @@ export function CustodyInbox({
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[11px] text-muted-foreground">
-                      Driver-held packages addressed to your office. Claim them without waiting for a transfer.
+                      Everything addressed to your office. Driver-held packages can be claimed directly.
                     </p>
                     {!isPassengerOnly && selectedIncoming.length > 0 && (
                       <Button
@@ -409,11 +466,14 @@ export function CustodyInbox({
                   </div>
                   {incomingOffice.length === 0 ? (
                     <div className="py-12 text-center">
-                      <p className="text-xs font-medium text-muted-foreground">No incoming packages for your office.</p>
-                      <p className="mt-1 text-[11px] text-muted-foreground/75">Packages addressed here while a driver holds them will appear here.</p>
+                      <p className="text-xs font-medium text-muted-foreground">No packages are coming to your office.</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground/75">Packages addressed here will appear here.</p>
                     </div>
                   ) : (
                     incomingOffice.map((pkg) => {
+                      const item = toPackageItem(pkg, meId)
+                      const claimable = isOfficeClaimable(item)
+                      const directions = packageOfficeDirections(item, workspace.office?.officeLocationId)
                       const receiver = pkg.people.find((person) => person.role === 'RECEIVER')
                       const destination = pkg.locations.find((location) => location.type === 'DESTINATION')
                       const selected = selectedIncoming.includes(pkg.id)
@@ -421,7 +481,7 @@ export function CustodyInbox({
                         <div key={pkg.id} className="rounded-xl border border-border bg-card p-3 shadow-2xs">
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex min-w-0 items-start gap-2">
-                              {!isPassengerOnly && (
+                              {!isPassengerOnly && claimable && (
                                 <input
                                   type="checkbox"
                                   className="mt-0.5 size-4 shrink-0 accent-[#1f2523]"
@@ -435,6 +495,9 @@ export function CustodyInbox({
                                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                                   {receiver?.name ?? 'Receiver'} · {destination?.placeName ?? 'Destination'}
                                 </p>
+                                {directions.outgoing && (
+                                  <p className="mt-0.5 text-[10px] text-muted-foreground">Also created from your office</p>
+                                )}
                               </div>
                             </div>
                             <Badge variant="outline" className={cn('shrink-0 text-[10px]', statusClass(pkg.status))}>
@@ -446,11 +509,11 @@ export function CustodyInbox({
                               size="sm"
                               variant="outline"
                               className="flex-1 text-xs"
-                              onClick={() => setViewTransferPackage(toPackageItem(pkg, meId))}
+                              onClick={() => setViewTransferPackage(item)}
                             >
                               View details
                             </Button>
-                            {!isPassengerOnly && (
+                            {!isPassengerOnly && claimable && (
                               <Button
                                 size="sm"
                                 className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
@@ -466,6 +529,67 @@ export function CustodyInbox({
                       )
                     })
                   )}
+                  <OfficePager
+                    page={workspace.officeIncomingPage}
+                    totalPages={workspace.officeIncomingTotalPages}
+                    totalCount={workspace.officeIncomingTotalCount}
+                    onNavigate={(page) => workspace.goToOfficeQueuePage('incoming', page)}
+                  />
+                </div>
+              )}
+
+              {tab === 'outgoing' && (
+                <div className="flex flex-col gap-2.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Everything created from your office, including packages already handed to drivers.
+                  </p>
+                  {outgoingOffice.length === 0 ? (
+                    <div className="py-12 text-center">
+                      <p className="text-xs font-medium text-muted-foreground">Nothing created from your office yet.</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground/75">Packages you create here will stay visible in this tab.</p>
+                    </div>
+                  ) : (
+                    outgoingOffice.map((pkg) => {
+                      const item = toPackageItem(pkg, meId)
+                      const sender = pkg.people.find((person) => person.role === 'SENDER')
+                      const destination = pkg.locations.find((location) => location.type === 'DESTINATION')
+                      const directions = packageOfficeDirections(item, workspace.office?.officeLocationId)
+                      return (
+                        <div key={pkg.id} className="rounded-xl border border-border bg-card p-3 shadow-2xs">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-mono text-xs font-semibold">{pkg.trackingCode}</p>
+                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                {sender?.name ?? 'Sender'} → {destination?.placeName ?? 'Destination'}
+                              </p>
+                              {directions.incoming && (
+                                <p className="mt-0.5 text-[10px] text-muted-foreground">Also coming to your office</p>
+                              )}
+                            </div>
+                            <Badge variant="outline" className={cn('shrink-0 text-[10px]', statusClass(pkg.status))}>
+                              {statusLabel(pkg.status)}
+                            </Badge>
+                          </div>
+                          <div className="mt-3">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="w-full text-xs"
+                              onClick={() => setViewTransferPackage(item)}
+                            >
+                              View details
+                            </Button>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                  <OfficePager
+                    page={workspace.officeOutgoingPage}
+                    totalPages={workspace.officeOutgoingTotalPages}
+                    totalCount={workspace.officeOutgoingTotalCount}
+                    onNavigate={(page) => workspace.goToOfficeQueuePage('outgoing', page)}
+                  />
                 </div>
               )}
             </div>

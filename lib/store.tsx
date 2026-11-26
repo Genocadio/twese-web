@@ -22,6 +22,8 @@ import type {
 import { toPackageItem } from './api'
 import { normalizeAssignmentPackageIds } from './driver-assignment-policy.mjs'
 import { normalizeClaimPackageIds } from './office-claim-policy.mjs'
+import { clampOfficePage, shouldRefreshOfficeQueuesForNotice } from './office-queue-policy.mjs'
+import { noticeMatchesOffice } from './notice-link-policy.mjs'
 import {
   DEMO_DRIVERS,
   DEMO_NOTICES,
@@ -41,6 +43,10 @@ const PACKAGES_PAGE_SIZE = 25
 // network. Per-tab and cleared on sign-out, so it never leaks across users.
 const PACKAGES_CACHE_KEY = 'twese.workspacePackages'
 const PACKAGES_CACHE_TTL_MS = 15 * 60_000
+// Office queues are cached per worker + office location. Switching offices in
+// the same tab must never show the previous office's intake/outgoing pages.
+const OFFICE_QUEUES_CACHE_KEY = 'twese.officeQueues'
+const OFFICE_QUEUES_CACHE_TTL_MS = 15 * 60_000
 // Slow safety-net sync for the operational board. New packages/offers/transfers
 // arrive via the GraphQL subscription; notices arrive via the noticeCreated
 // GraphQL subscription. This timer only covers changes neither subscription
@@ -82,6 +88,22 @@ function trackingCodeFromNotice(notice: Pick<Notice, 'title' | 'message' | 'payl
   return null
 }
 
+interface OfficeQueueSnapshot {
+  items: DeliveryPackage[]
+  page: number
+  totalPages: number
+  totalCount: number
+}
+
+interface OfficeQueuesCache {
+  owner: string
+  savedAt: number
+  byOffice: Record<
+    string,
+    { incoming: OfficeQueueSnapshot; outgoing: OfficeQueueSnapshot }
+  >
+}
+
 interface WorkspaceState {
   /** Packages list is loading (drives the primary board spinner). */
   packagesLoading: boolean
@@ -100,8 +122,16 @@ interface WorkspaceState {
   packagesTotalCount: number
   hasMorePackages: boolean
   offers: DeliveryPackage[]
-  /** Driver-held packages destined for this worker's office, ready to claim. */
+  /** Packages destined for this worker's office; driver-held ones are claimable. */
   officeIncoming: DeliveryPackage[]
+  /** Packages created from this worker's office, including ones already dispatched. */
+  officeOutgoing: DeliveryPackage[]
+  officeIncomingPage: number
+  officeIncomingTotalPages: number
+  officeIncomingTotalCount: number
+  officeOutgoingPage: number
+  officeOutgoingTotalPages: number
+  officeOutgoingTotalCount: number
   pendingTransfers: Transfer[]
   requestedTransfers: Transfer[]
   myTransfers: Transfer[]
@@ -109,6 +139,8 @@ interface WorkspaceState {
   unread: number
   drivers: User[]
   secureCodes: Record<string, string>
+  /** Package opened from a notification, even if it is outside the current page. */
+  focusedPackageId: string | null
   /** The worker's currently assigned working office (drives the locked package origin). */
   office: CompanyOffice | null
   /** Company id used to load the office list for destination-office selection. */
@@ -122,6 +154,8 @@ interface WorkspaceState {
 interface WorkspaceActions {
   refresh: () => Promise<void>
   goToPage: (page: number) => Promise<void>
+  /** Move an office queue to a specific server-side page. */
+  goToOfficeQueuePage: (queue: 'incoming' | 'outgoing', page: number) => Promise<void>
   acceptTransfer: (transferId: string, code?: string, opts?: { successMessage?: string }) => Promise<void>
   claimPackage: (packageId: string) => Promise<void>
   createPackage: (input: api.CreatePackageInput) => Promise<{
@@ -150,6 +184,9 @@ interface WorkspaceActions {
   confirmTransfer: (transferId: string) => Promise<void>
   rejectTransfer: (transferId: string) => Promise<void>
   regenerateTransferCode: (transferId: string) => Promise<string>
+  /** Open a package referenced by a notification in the detail pane. */
+  openPackageFromNotice: (packageId: string) => void
+  clearFocusedPackage: () => void
   markRead: (viewerId: string) => Promise<void>
   markAllRead: () => Promise<void>
   saveSecureCode: (transferId: string, code: string) => void
@@ -166,6 +203,19 @@ function readRecord(key: string): Record<string, string> {
     return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string>
   } catch {
     return {}
+  }
+}
+
+function readOfficeQueuesCache(): OfficeQueuesCache | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(OFFICE_QUEUES_CACHE_KEY)
+    if (!raw) return null
+    const cached = JSON.parse(raw) as OfficeQueuesCache
+    if (!cached || typeof cached.byOffice !== 'object' || cached.byOffice == null) return null
+    return cached
+  } catch {
+    return null
   }
 }
 
@@ -196,6 +246,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     hasMorePackages: false,
     offers: [],
     officeIncoming: [],
+    officeOutgoing: [],
+    officeIncomingPage: 0,
+    officeIncomingTotalPages: 0,
+    officeIncomingTotalCount: 0,
+    officeOutgoingPage: 0,
+    officeOutgoingTotalPages: 0,
+    officeOutgoingTotalCount: 0,
+    focusedPackageId: null,
     pendingTransfers: [],
     requestedTransfers: [],
     myTransfers: [],
@@ -215,6 +273,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const packagesTotalPagesRef = useRef(1)
   const pageLoadingRef = useRef(false)
   const packagesCacheHydratedRef = useRef(false)
+  const officeIncomingPageRef = useRef(0)
+  const officeOutgoingPageRef = useRef(0)
+  const officeQueueLoadingRef = useRef(false)
+  const officeQueuesHydratedRef = useRef<string | null>(null)
+  const officeLocationRef = useRef<string | null>(null)
   // Latest state for effects that must not depend on every state change.
   const stateRef = useRef(state)
   stateRef.current = state
@@ -291,6 +354,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [token, meId, patch, fail])
 
+  // Office queues are paged independently from the main package board. The
+  // refs keep page navigation correct even when a 60 s sync lands mid-click.
+  const loadOfficeQueues = useCallback(
+    async (officeLocationId: string | null, incomingPage: number, outgoingPage: number): Promise<boolean> => {
+      if (!token) return false
+      try {
+        const [incomingRes, outgoingRes] = await Promise.all([
+          api.fetchOfficeIncomingPackages(token, 25, officeLocationId, incomingPage),
+          api.fetchOfficeOutgoingPackages(token, 25, officeLocationId, outgoingPage),
+        ])
+        officeIncomingPageRef.current = incomingRes.officeIncomingPackages.currentPage
+        officeOutgoingPageRef.current = outgoingRes.officeOutgoingPackages.currentPage
+        patch({
+          officeIncoming: incomingRes.officeIncomingPackages.items,
+          officeOutgoing: outgoingRes.officeOutgoingPackages.items,
+          officeIncomingPage: incomingRes.officeIncomingPackages.currentPage,
+          officeIncomingTotalPages: incomingRes.officeIncomingPackages.totalPages,
+          officeIncomingTotalCount: incomingRes.officeIncomingPackages.totalCount,
+          officeOutgoingPage: outgoingRes.officeOutgoingPackages.currentPage,
+          officeOutgoingTotalPages: outgoingRes.officeOutgoingPackages.totalPages,
+          officeOutgoingTotalCount: outgoingRes.officeOutgoingPackages.totalCount,
+        })
+        return true
+      } catch (error) {
+        return fail(error, false)
+      }
+    },
+    [token, patch, fail],
+  )
+
   // Operational board data: offers, transfers, drivers, office. Secondary to
   // the packages list — failures are silent (the GraphQL subscriptions + 60 s
   // sync heal it), so a hiccup in the custody board never banners over an
@@ -301,6 +394,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       patch((prev) => ({
         offers: prev.offers.length > 0 ? prev.offers : [...DEMO_OFFERS],
         officeIncoming: prev.officeIncoming,
+        officeOutgoing: prev.officeOutgoing,
         pendingTransfers: prev.pendingTransfers.length > 0 ? prev.pendingTransfers : [...DEMO_TRANSFERS],
         requestedTransfers: [],
         myTransfers: [],
@@ -314,20 +408,22 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return true
     }
     try {
-      const [offersRes, incomingRes, pendingRes, requestedRes, mineRes, driversRes, meRes] = await Promise.all([
+      // Resolve the worker's office first so both office queues are explicitly
+      // scoped to it, instead of relying only on the backend profile lookup.
+      const meRes = await api.fetchMyCompany(token)
+      const officeLocationId = meRes?.office?.officeLocationId ?? null
+      const [offersRes, , pendingRes, requestedRes, mineRes, driversRes] = await Promise.all([
         api.fetchAvailablePackages(token),
-        api.fetchOfficeIncomingPackages(token),
+        loadOfficeQueues(officeLocationId, officeIncomingPageRef.current, officeOutgoingPageRef.current),
         api.fetchTransfersByStatus(token, 'PENDING'),
         api.fetchTransfersByStatus(token, 'REQUESTED'),
         api.fetchMyTransfers(token),
         api.fetchDrivers(token),
-        api.fetchMyCompany(token),
       ])
       const vehicleServiceType = meRes?.vehicle?.serviceType ?? null
       const isPassengerOnly = String(vehicleServiceType ?? '').toUpperCase() === 'PASSENGER'
       patch({
         offers: offersRes.availablePackages.items,
-        officeIncoming: incomingRes.officeIncomingPackages.items,
         pendingTransfers: pendingRes.transfersByStatus,
         requestedTransfers: requestedRes.transfersByStatus,
         myTransfers: mineRes.myTransfers,
@@ -342,7 +438,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       return fail(error, false)
     }
-  }, [token, patch, fail])
+  }, [token, patch, fail, loadOfficeQueues])
 
   // Combined reloader used by the background sync and the realtime events —
   // packages + operational data, notices excluded (they have their own feed).
@@ -380,6 +476,47 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [token, meId, patch, handleSessionExpired],
+  )
+
+  const goToOfficeQueuePage = useCallback(
+    async (queue: 'incoming' | 'outgoing', page: number): Promise<void> => {
+      if (!token || officeQueueLoadingRef.current) return
+      const isIncoming = queue === 'incoming'
+      const totalPages = isIncoming
+        ? stateRef.current.officeIncomingTotalPages
+        : stateRef.current.officeOutgoingTotalPages
+      const bounded = clampOfficePage(page, totalPages)
+      const currentPageRef = isIncoming ? officeIncomingPageRef : officeOutgoingPageRef
+      if (bounded === currentPageRef.current) return
+      officeQueueLoadingRef.current = true
+      try {
+        const officeLocationId = stateRef.current.office?.officeLocationId ?? null
+        if (isIncoming) {
+          const res = await api.fetchOfficeIncomingPackages(token, 25, officeLocationId, bounded)
+          officeIncomingPageRef.current = res.officeIncomingPackages.currentPage
+          patch({
+            officeIncoming: res.officeIncomingPackages.items,
+            officeIncomingPage: res.officeIncomingPackages.currentPage,
+            officeIncomingTotalPages: res.officeIncomingPackages.totalPages,
+            officeIncomingTotalCount: res.officeIncomingPackages.totalCount,
+          })
+        } else {
+          const res = await api.fetchOfficeOutgoingPackages(token, 25, officeLocationId, bounded)
+          officeOutgoingPageRef.current = res.officeOutgoingPackages.currentPage
+          patch({
+            officeOutgoing: res.officeOutgoingPackages.items,
+            officeOutgoingPage: res.officeOutgoingPackages.currentPage,
+            officeOutgoingTotalPages: res.officeOutgoingPackages.totalPages,
+            officeOutgoingTotalCount: res.officeOutgoingPackages.totalCount,
+          })
+        }
+      } catch (error) {
+        if (isAuthError(error)) handleSessionExpired()
+      } finally {
+        officeQueueLoadingRef.current = false
+      }
+    },
+    [token, patch, handleSessionExpired],
   )
 
   // Notice feed — initial fetch + periodic sync fallback.
@@ -473,15 +610,103 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [status, meId, patch])
 
-  // Clear the cache on sign-out so another user in the same tab never sees it.
+  // Office identity can change for the same account (e.g. reassignment). Reset
+  // queue cursors so a cached page from the old office is never refetched for
+  // the new one before the first fresh response lands.
+  useEffect(() => {
+    const officeId = state.office?.officeLocationId ?? null
+    if (officeLocationRef.current === officeId) return
+    officeLocationRef.current = officeId
+    officeIncomingPageRef.current = 0
+    officeOutgoingPageRef.current = 0
+  }, [state.office?.officeLocationId])
+
+  // Restore the office queues for the active office before the network response
+  // replaces them. The cache is keyed by both user and office location.
+  useEffect(() => {
+    if (status !== 'signedIn' || !meId) return
+    const officeId = state.office?.officeLocationId
+    if (!officeId) return
+    const key = `${meId}:${officeId}`
+    if (officeQueuesHydratedRef.current === key) return
+    const cached = readOfficeQueuesCache()
+    if (!cached || cached.owner !== meId) return
+    if (Date.now() - cached.savedAt > OFFICE_QUEUES_CACHE_TTL_MS) return
+    const snapshot = cached.byOffice?.[officeId]
+    if (!snapshot?.incoming || !snapshot?.outgoing) return
+    officeQueuesHydratedRef.current = key
+    officeIncomingPageRef.current = snapshot.incoming.page
+    officeOutgoingPageRef.current = snapshot.outgoing.page
+    patch({
+      officeIncoming: snapshot.incoming.items,
+      officeIncomingPage: snapshot.incoming.page,
+      officeIncomingTotalPages: snapshot.incoming.totalPages,
+      officeIncomingTotalCount: snapshot.incoming.totalCount,
+      officeOutgoing: snapshot.outgoing.items,
+      officeOutgoingPage: snapshot.outgoing.page,
+      officeOutgoingTotalPages: snapshot.outgoing.totalPages,
+      officeOutgoingTotalCount: snapshot.outgoing.totalCount,
+    })
+  }, [status, meId, state.office?.officeLocationId, patch])
+
+  // Persist the visible office pages so reloads paint both queues immediately.
+  useEffect(() => {
+    if (status !== 'signedIn' || !meId) return
+    const officeId = state.office?.officeLocationId
+    if (!officeId) return
+    if (state.officeIncoming.length === 0 && state.officeOutgoing.length === 0) return
+    try {
+      const previous = readOfficeQueuesCache()
+      const byOffice = previous?.owner === meId ? previous.byOffice : {}
+      byOffice[officeId] = {
+        incoming: {
+          items: state.officeIncoming,
+          page: state.officeIncomingPage,
+          totalPages: state.officeIncomingTotalPages,
+          totalCount: state.officeIncomingTotalCount,
+        },
+        outgoing: {
+          items: state.officeOutgoing,
+          page: state.officeOutgoingPage,
+          totalPages: state.officeOutgoingTotalPages,
+          totalCount: state.officeOutgoingTotalCount,
+        },
+      }
+      sessionStorage.setItem(
+        OFFICE_QUEUES_CACHE_KEY,
+        JSON.stringify({ owner: meId, savedAt: Date.now(), byOffice }),
+      )
+    } catch {
+      /* quota exceeded — ignore */
+    }
+  }, [
+    status,
+    meId,
+    state.office?.officeLocationId,
+    state.officeIncoming,
+    state.officeIncomingPage,
+    state.officeIncomingTotalPages,
+    state.officeIncomingTotalCount,
+    state.officeOutgoing,
+    state.officeOutgoingPage,
+    state.officeOutgoingTotalPages,
+    state.officeOutgoingTotalCount,
+  ])
+
+  // Clear caches on sign-out so another user in the same tab never sees them.
   useEffect(() => {
     if (status === 'signedIn') return
     try {
       sessionStorage.removeItem(PACKAGES_CACHE_KEY)
+      sessionStorage.removeItem(OFFICE_QUEUES_CACHE_KEY)
     } catch {
       /* ignore */
     }
     packagesCacheHydratedRef.current = false
+    officeQueuesHydratedRef.current = null
+    officeLocationRef.current = null
+    officeIncomingPageRef.current = 0
+    officeOutgoingPageRef.current = 0
     packagesPageRef.current = 0
     packagesTotalPagesRef.current = 1
   }, [status])
@@ -700,6 +925,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           if (!notice) return
           const objected = isAssignmentObjectedNotice(notice.eventType)
           const claimDisputed = isOfficeClaimDisputedNotice(notice.eventType)
+          const officeScoped = noticeMatchesOffice(notice, stateRef.current.office?.officeLocationId)
           // Deduplicate — the 60s sync may have already fetched this notice.
           const alreadySeen = stateRef.current.notices.some((n) => n.viewer.id === notice.viewer.id)
           if (!alreadySeen) {
@@ -723,7 +949,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           }
           // An objection does not change package status, but the assignment
           // record and the dispute notice must appear immediately.
-          if (objected || claimDisputed) {
+          if (objected || claimDisputed || officeScoped || shouldRefreshOfficeQueuesForNotice(notice.eventType)) {
             void loadWorkspace()
             void loadNotices()
           }
@@ -1061,14 +1287,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return { packages: [], claims: [] }
       }
       const result = await runMutation(() =>
-        api.claimOfficePackagesFromDriver(token!, ids, notes ?? null))
+        api.claimOfficePackagesFromDriver(token!, ids, notes ?? null, state.office?.officeLocationId ?? null))
       patch((prev) => ({
         officeIncoming: prev.officeIncoming.filter((p) => !ids.includes(p.id)),
       }))
       toast.success(`${ids.length} package${ids.length === 1 ? '' : 's'} claimed from driver`)
       return result.claimOfficePackagesFromDriver
     },
-    [token, runMutation, patch, ensurePackageActionsAllowed],
+    [token, runMutation, patch, ensurePackageActionsAllowed, state.office?.officeLocationId],
   )
 
   const disputeOfficeClaims = useCallback(
@@ -1270,6 +1496,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [token, runMutation, saveSecureCode, ensurePackageActionsAllowed],
   )
 
+  const openPackageFromNotice = useCallback(
+    (packageId: string) => patch({ focusedPackageId: packageId }),
+    [patch],
+  )
+
+  const clearFocusedPackage = useCallback(
+    () => patch({ focusedPackageId: null }),
+    [patch],
+  )
+
   const markRead = useCallback(
     async (viewerId: string) => {
       if (token === 'demo-token') {
@@ -1318,6 +1554,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...state,
       refresh,
       goToPage,
+      goToOfficeQueuePage,
       acceptTransfer,
       claimPackage,
       createPackage,
@@ -1334,16 +1571,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       confirmTransfer,
       rejectTransfer,
       regenerateTransferCode,
+      openPackageFromNotice,
+      clearFocusedPackage,
       markRead,
       markAllRead,
       saveSecureCode,
       getSecureCode,
     }),
     [
-      state, refresh, goToPage, acceptTransfer, claimPackage, createPackage, assignPackagesToDriver,
+      state, refresh, goToPage, goToOfficeQueuePage, acceptTransfer, claimPackage, createPackage, assignPackagesToDriver,
       objectToDriverAssignments, claimOfficePackages, disputeOfficeClaims, advanceStatus,
       initiateDelivery, confirmDelivery, regenerateDeliveryCode, createTransferForPackages,
-      cancelTransfer, confirmTransfer, rejectTransfer, regenerateTransferCode, markRead, markAllRead,
+      cancelTransfer, confirmTransfer, rejectTransfer, regenerateTransferCode, openPackageFromNotice, clearFocusedPackage, markRead, markAllRead,
       saveSecureCode, getSecureCode,
     ],
   )
