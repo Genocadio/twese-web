@@ -28,6 +28,7 @@ export const DEMO_OFFICE: CompanyOffice = {
   city: 'Kigali',
   phone: '+250 788 123 456',
   officeLocationId: 'loc-nyabugogo-01',
+  locationId: 1,
   latitude: -1.9441,
   longitude: 30.0444,
   googlePlaceName: 'Nyabugogo Bus Station',

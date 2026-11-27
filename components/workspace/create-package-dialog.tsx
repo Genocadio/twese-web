@@ -29,6 +29,20 @@ const TRANSFER_RULES: Array<{ value: TransferRuleType | 'NONE'; label: string; h
   { value: 'CONFIRM', label: 'Two-step', hint: 'Request → owner confirms' },
 ]
 
+// Mirrors the Android package form so workers see the same category choices.
+const PACKAGE_CATEGORIES = [
+  'Electronics',
+  'Clothing',
+  'Food & Perishables',
+  'Documents',
+  'Medical Supplies',
+  'Sports Equipment',
+  'Auto Parts',
+  'Books & Stationery',
+  'Fragile Items',
+  'Other',
+]
+
 function num(value: string): number {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : 0
@@ -196,6 +210,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const originPlaceId = office?.placeId ?? null
   const originOfficeLocationId = office?.officeLocationId ?? null
   const [destName, setDestName] = useState('')
+  // Only a location picked from cavgotrips search counts — free text has no coordinates.
+  const [destSelected, setDestSelected] = useState(false)
   const [destCoords, setDestCoords] = useState<[number, number]>([0, 0])
   const [destPlaceId, setDestPlaceId] = useState<string | null>(null)
   // When the destination is one of our offices, attach its stable location id so
@@ -243,7 +259,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         if (active) setCompanyOffices(offices)
       })
       .catch(() => {
-        // Office picker is optional — a free-text destination still works.
+        // Offices are only used to tag a searched location as a company office.
         if (active) setCompanyOffices([])
       })
     return () => {
@@ -329,7 +345,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
     senderName.trim() &&
     receiverName.trim() &&
     receiverPhone.trim() &&
-    destName.trim()
+    destName.trim() &&
+    destSelected
   )
 
   async function submit() {
@@ -449,47 +466,30 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   value={destName}
                   onChange={(value) => {
                     setDestName(value)
+                    setDestSelected(false)
                     setDestOfficeLocationId(null)
+                    setDestCoords([0, 0])
+                    setDestPlaceId(null)
                   }}
                   onLocationSelect={(loc) => {
                     setDestCoords([loc.latitude, loc.longitude])
                     setDestPlaceId(loc.place_id ?? null)
-                    setDestOfficeLocationId(null)
+                    setDestSelected(true)
+                    const matchingOffice = companyOffices.find(
+                      (o) => o.locationId != null && String(o.locationId) === String(loc.id),
+                    )
+                    setDestOfficeLocationId(matchingOffice?.officeLocationId ?? null)
                   }}
-                  placeholder="Drop-off location"
+                  placeholder="Search drop-off location"
                   icon={<MapPin className="size-3.5" />}
                 />
-                {companyOffices.length > 0 && (
-                  <select
-                    value={destOfficeLocationId ?? ''}
-                    onChange={(event) => {
-                      const officeLocationId = event.target.value || null
-                      setDestOfficeLocationId(officeLocationId)
-                      const selected = companyOffices.find((o) => o.officeLocationId === officeLocationId)
-                      if (selected) {
-                        const label = selected.customName || selected.googlePlaceName || selected.name || selected.address || ''
-                        if (label) setDestName(label)
-                        if (selected.latitude != null && selected.longitude != null) {
-                          setDestCoords([selected.latitude, selected.longitude])
-                        }
-                        setDestPlaceId(selected.placeId)
-                      }
-                    }}
-                    className="h-9 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                    aria-label="Destination office"
-                  >
-                    <option value="">Custom drop-off location</option>
-                    {companyOffices.map((officeOption) => (
-                      <option
-                        key={officeOption.id}
-                        value={officeOption.officeLocationId ?? ''}
-                        disabled={!officeOption.officeLocationId}
-                      >
-                        {officeOption.customName || officeOption.googlePlaceName || officeOption.name || 'Office'}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <p className="text-[10px] text-muted-foreground">
+                  {destSelected
+                    ? destOfficeLocationId
+                      ? 'Company office — its intake queue will be notified'
+                      : 'Location set from cavgotrips'
+                    : 'Pick a search result to set the drop-off coordinates'}
+                </p>
               </div>
             </div>
 
@@ -497,7 +497,17 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               <div className="flex flex-col gap-2">
                 <p className="text-xs font-medium text-muted-foreground">Details</p>
                 <Input placeholder="Weight (kg, optional)" value={weight} onChange={(event) => setWeight(event.target.value)} />
-                <Input placeholder="Category (optional)" value={category} onChange={(event) => setCategory(event.target.value)} />
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  aria-label="Category"
+                >
+                  <option value="">Category (optional)</option>
+                  {PACKAGE_CATEGORIES.map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
               </div>
               <div className="flex flex-col gap-2 pt-6">
                 <Input placeholder="Description (optional)" value={description} onChange={(event) => setDescription(event.target.value)} />

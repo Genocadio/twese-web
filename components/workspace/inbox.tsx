@@ -386,6 +386,11 @@ export function CustodyInbox({
                               <p className="mt-0.5 text-xs text-muted-foreground">
                                 {receiver?.name ?? 'Receiver'} · {destination?.placeName ?? 'Destination'}
                               </p>
+                              {offer.details?.category && (
+                                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                  Category: {offer.details.category}
+                                </p>
+                              )}
                             </div>
                             <Badge variant="outline" className={cn('text-[10px]', statusClass(offer.status))}>{statusLabel(offer.status)}</Badge>
                           </div>
@@ -495,6 +500,11 @@ export function CustodyInbox({
                                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                                   {receiver?.name ?? 'Receiver'} · {destination?.placeName ?? 'Destination'}
                                 </p>
+                                {pkg.details?.category && (
+                                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                    Category: {pkg.details.category}
+                                  </p>
+                                )}
                                 {directions.outgoing && (
                                   <p className="mt-0.5 text-[10px] text-muted-foreground">Also created from your office</p>
                                 )}
@@ -562,6 +572,11 @@ export function CustodyInbox({
                               <p className="mt-0.5 truncate text-xs text-muted-foreground">
                                 {sender?.name ?? 'Sender'} → {destination?.placeName ?? 'Destination'}
                               </p>
+                              {pkg.details?.category && (
+                                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                  Category: {pkg.details.category}
+                                </p>
+                              )}
                               {directions.incoming && (
                                 <p className="mt-0.5 text-[10px] text-muted-foreground">Also coming to your office</p>
                               )}

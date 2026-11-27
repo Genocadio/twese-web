@@ -152,6 +152,7 @@ interface RawCompanyOffice {
   city?: string | null
   phone?: string | null
   officeLocationId?: string | null
+  locationId?: number | string | null
   latitude?: number | null
   longitude?: number | null
   googlePlaceName?: string | null
@@ -170,6 +171,10 @@ function toCompanyOffice(raw: RawCompanyOffice | null | undefined): CompanyOffic
     phone: raw.phone ?? null,
     officeLocationId:
       raw.officeLocationId != null ? String(raw.officeLocationId) : null,
+    locationId:
+      raw.locationId != null && Number.isFinite(Number(raw.locationId))
+        ? Number(raw.locationId)
+        : null,
     latitude: raw.latitude ?? null,
     longitude: raw.longitude ?? null,
     googlePlaceName: raw.googlePlaceName ?? null,

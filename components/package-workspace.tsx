@@ -463,6 +463,11 @@ export function PackageWorkspace() {
                     <span className="truncate">
                       {item.currentCustodian ? `${item.currentCustodian.name} (${item.currentCustodian.role})` : 'No custodian'}
                     </span>
+                    {item.category && (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+                        {item.category}
+                      </span>
+                    )}
                     {item.fragile && (
                       <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
                         Fragile

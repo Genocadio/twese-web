@@ -30,6 +30,8 @@ export interface CompanyOffice {
   phone: string | null
   /** Stable office-location UUID shared with ikuriyebackend. */
   officeLocationId: string | null
+  /** Numeric cavgotrips location ID this office was created from. */
+  locationId: number | null
   latitude: number | null
   longitude: number | null
   googlePlaceName: string | null
