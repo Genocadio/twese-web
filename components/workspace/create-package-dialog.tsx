@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Loader2, PackagePlus, UserRound, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw } from 'lucide-react'
+import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,7 +20,6 @@ import { cn } from '@/lib/utils'
 import { fetchOffices, searchLocations, uploadFile } from '@/lib/api'
 import type { TripLocation } from '@/lib/api'
 import { CodeRevealDialog } from './dialogs'
-import { DriverPickerDialog } from './driver-picker-dialog'
 
 const TRANSFER_RULES: Array<{ value: TransferRuleType | 'NONE'; label: string; hint: string }> = [
   { value: 'NONE', label: 'No transfer', hint: 'Package stays in your custody' },
@@ -46,7 +45,14 @@ const PACKAGE_CATEGORIES = [
 function num(value: string): number {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : 0
-}// Location display name: prefer custom_name, fall back to google_place_name, then code
+}
+
+function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return `pkg-${crypto.randomUUID()}`
+  return `pkg-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+// Location display name: prefer custom_name, fall back to google_place_name, then code
 function locationDisplayName(loc: TripLocation): string {
   return loc.custom_name || loc.google_place_name || loc.code || `Location #${loc.id}`
 }
@@ -106,18 +112,46 @@ function LocationSuggestionInput({
   const [showDropdown, setShowDropdown] = useState(false)
   const [results, setResults] = useState<TripLocation[]>([])
   const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const requestRef = useRef(0)
 
   const doSearch = useCallback((q: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
-    if (!q.trim()) { setResults([]); return }
-    debounceRef.current = setTimeout(async () => {
-      setSearching(true)
-      const locs = await searchLocations(q, 15)
-      setResults(locs)
+    const request = ++requestRef.current
+    if (!q.trim()) {
+      setResults([])
+      setSearchError(null)
       setSearching(false)
+      return
+    }
+    setSearchError(null)
+    setSearching(true)
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const locs = await searchLocations(q, 15)
+        if (requestRef.current !== request) return
+        setResults(locs)
+      } catch (error) {
+        if (requestRef.current !== request) return
+        const aborted = error instanceof Error && error.name === 'AbortError'
+        if (!aborted) {
+          setResults([])
+          setSearchError(error instanceof Error ? error.message : 'Location search failed')
+        }
+      } finally {
+        if (requestRef.current === request) setSearching(false)
+      }
     }, 250)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      // Ignore any in-flight search response after unmount.
+      requestRef.current += 1
+    }
   }, [])
 
   useEffect(() => {
@@ -151,10 +185,18 @@ function LocationSuggestionInput({
           }}
         />
       </div>
-      {showDropdown && (results.length > 0 || searching) && (
+      {showDropdown && (results.length > 0 || searching || searchError) && (
         <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-border bg-white shadow-lg dark:bg-zinc-900">
-          {searching && results.length === 0 && (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Searching…</div>
+          {searching && results.length === 0 && !searchError && (
+            <div className="px-3 py-2 text-xs text-muted-foreground">Searching cavgotrips…</div>
+          )}
+          {searchError && (
+            <div className="px-3 py-2 text-xs text-rose-500">
+              {searchError} — try again
+            </div>
+          )}
+          {!searching && !searchError && results.length === 0 && value.trim() && (
+            <div className="px-3 py-2 text-xs text-muted-foreground">No cavgotrips locations found</div>
           )}
           {results.map((loc) => {
             const name = locationDisplayName(loc)
@@ -188,15 +230,12 @@ function LocationSuggestionInput({
 export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const workspace = useWorkspace()
   const { token } = useAuth()
-  const { createPackage, drivers } = workspace
+  const { createPackage } = workspace
   const isPassengerOnly = workspace.isPassengerOnly
   const [busy, setBusy] = useState(false)
   // Web always creates FIXED_ROUTE packages (the Android app handles OPEN).
   const deliveryType: DeliveryType = 'FIXED_ROUTE'
   const [ruleType, setRuleType] = useState<TransferRuleType | 'NONE'>('AUTO')
-  const [matchDriverId, setMatchDriverId] = useState<string | null>(null)
-  const [matchDriverName, setMatchDriverName] = useState<string | null>(null)
-  const [driverPickerOpen, setDriverPickerOpen] = useState(false)
 
   const [senderName, setSenderName] = useState('')
   const [senderPhone, setSenderPhone] = useState('')
@@ -225,6 +264,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const [fragile, setFragile] = useState(false)
 
   const [reveal, setReveal] = useState<{ code: string | null } | null>(null)
+  // One key per unchanged draft: retries after a timeout reuse it, but edits
+  // start a new draft so the backend cannot replay a stale response.
+  const idempotencyRef = useRef<string | null>(null)
+  const idempotencySignatureRef = useRef<string | null>(null)
 
   // ── Media attachments ────────────────────────────────────────────────────
   // Uploads start as soon as a file is picked; submit waits for every upload
@@ -369,22 +412,29 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         .map((a) => a.mediaId)
         .filter((id): id is string => Boolean(id))
         .map((mediaId) => ({ mediaId }))
-      const result = await createPackage({
+      const input = {
         deliveryType,
-        sender: { role: 'SENDER', name: senderName.trim(), phone: senderPhone.trim() || null },
-        receiver: { role: 'RECEIVER', name: receiverName.trim(), phone: receiverPhone.trim() },
-        origin: { type: 'ORIGIN', latitude: originCoords[0], longitude: originCoords[1], placeName: originName.trim(), placeId: originPlaceId, officeLocationId: originOfficeLocationId },
-        destination: { type: 'DESTINATION', latitude: destCoords[0], longitude: destCoords[1], placeName: destName.trim(), placeId: destPlaceId, officeLocationId: destOfficeLocationId },
+        sender: { role: 'SENDER' as const, name: senderName.trim(), phone: senderPhone.trim() || null },
+        receiver: { role: 'RECEIVER' as const, name: receiverName.trim(), phone: receiverPhone.trim() },
+        origin: { type: 'ORIGIN' as const, latitude: originCoords[0], longitude: originCoords[1], placeName: originName.trim(), placeId: originPlaceId, officeLocationId: originOfficeLocationId },
+        destination: { type: 'DESTINATION' as const, latitude: destCoords[0], longitude: destCoords[1], placeName: destName.trim(), placeId: destPlaceId, officeLocationId: destOfficeLocationId },
         details: {
           weight: weight ? num(weight) : null,
           category: category.trim() || null,
           description: description.trim() || null,
-          fragile: fragile,
+          fragile,
           media: media.length > 0 ? media : null,
         },
         transferRuleType: ruleType === 'NONE' ? null : ruleType,
-        transferMatchUserId: matchDriverId ?? null,
-      })
+      }
+      const signature = JSON.stringify(input)
+      if (!idempotencyRef.current || idempotencySignatureRef.current !== signature) {
+        idempotencyRef.current = newIdempotencyKey()
+        idempotencySignatureRef.current = signature
+      }
+      const result = await createPackage({ ...input, idempotencyKey: idempotencyRef.current })
+      idempotencyRef.current = null
+      idempotencySignatureRef.current = null
       clearAttachments()
       // Only a SECURE transfer produces a code worth revealing — NONE/AUTO
       // have nothing to show, so keep the dialog closed for those.
@@ -521,7 +571,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-muted-foreground">
-                  Photos &amp; videos <span className="font-normal">(optional)</span>
+                  Condition photos &amp; videos <span className="font-normal">(optional)</span>
                 </p>
                 <button
                   type="button"
@@ -554,7 +604,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <ImagePlus className="size-3.5" />
-                  Add condition / proof photos
+                  Add condition photos
                 </button>
               ) : (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -623,14 +673,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                 {TRANSFER_RULES.map((rule) => (
                   <button
                     key={rule.value}
-                    onClick={() => {
-                      setRuleType(rule.value)
-                      // Clear driver selection when switching to no transfer
-                      if (rule.value === 'NONE') {
-                        setMatchDriverId(null)
-                        setMatchDriverName(null)
-                      }
-                    }}
+                    onClick={() => setRuleType(rule.value)}
                     className={cn(
                       'rounded-xl border p-3 text-left transition-colors',
                       ruleType === rule.value ? 'border-[#1f2523] bg-[#1f2523] text-white' : 'border-border hover:bg-muted/50',
@@ -643,32 +686,9 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   </button>
                 ))}
               </div>
-
-              {ruleType !== 'NONE' && (
-                <div className="mt-1">
-                  <p className="mb-1.5 text-[10px] font-medium text-muted-foreground">Assign to driver (optional)</p>
-                  {matchDriverId ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-                      <UserRound className="size-3.5 text-muted-foreground" />
-                      <span className="flex-1 truncate text-xs font-medium">{matchDriverName}</span>
-                      <button
-                        onClick={() => { setMatchDriverId(null); setMatchDriverName(null) }}
-                        className="grid size-5 place-items-center rounded-md text-muted-foreground hover:bg-muted"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => setDriverPickerOpen(true)}
-                      className="flex w-full items-center gap-2 rounded-xl border border-dashed border-border p-2.5 text-left text-xs text-muted-foreground hover:bg-muted/50"
-                    >
-                      <UserRound className="size-3.5" />
-                      Pick a driver…
-                    </button>
-                  )}
-                </div>
-              )}
+              <p className="text-[10px] text-muted-foreground">
+                Driver choice is handled from the workspace after the package is created.
+              </p>
             </div>
           </div>
 
@@ -689,17 +709,6 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         </DialogContent>
       </Dialog>
 
-      <DriverPickerDialog
-        open={driverPickerOpen}
-        title="Select driver"
-        description="Choose a driver to pick up this package. They will receive a transfer request."
-        onConfirm={async (id) => {
-          const driver = drivers.find((d) => d.id === id)
-          setMatchDriverId(id)
-          setMatchDriverName(driver ? (driver.firstName ?? driver.email) : 'Driver')
-        }}
-        onClose={() => setDriverPickerOpen(false)}
-      />
       <CodeRevealDialog
         open={Boolean(reveal)}
         title="Secure transfer code — save this once"
