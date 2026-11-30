@@ -562,7 +562,43 @@ export function fetchDrivers(token: string, query = ''): Promise<{ searchUsers: 
 // Mutations
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function acceptTransfer(token: string, transferId: string, transferCode?: string): Promise<{ acceptTransfer: TransferAcceptResult }> {
+export type CredentialScanSource = 'QR' | 'MANUAL'
+
+export interface AcceptTransferCredentialInput {
+  packageId?: string | null
+  credential: string
+  source: CredentialScanSource
+  deviceId?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  idempotencyKey: string
+}
+
+export interface BindPackageCredentialInput {
+  packageId: string
+  credential: string
+  source: CredentialScanSource
+  deviceId?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  idempotencyKey: string
+}
+
+export interface PackageCredentialBindingResult {
+  stockId: string
+  packageId?: string | null
+  publicCode: string
+  status: 'AVAILABLE' | 'BINDING' | 'CONSUMED' | 'QUARANTINE' | 'VOID'
+  consumptionPending: boolean
+  boundAt?: string | null
+}
+
+export function acceptTransfer(
+  token: string,
+  transferId: string,
+  transferCode?: string,
+  credential?: AcceptTransferCredentialInput | null,
+): Promise<{ acceptTransfer: TransferAcceptResult }> {
   return gql<{ acceptTransfer: TransferAcceptResult }>(
     {
       query: `mutation AcceptTransfer($input: AcceptTransferInput!) {
@@ -571,10 +607,53 @@ export function acceptTransfer(token: string, transferId: string, transferCode?:
           acceptedPackages { deliveryPackage { id trackingCode status } }
         }
       }`,
-      variables: { input: { transferId, transferCode: transferCode ?? null } },
+      variables: {
+        input: {
+          transferId,
+          transferCode: transferCode ?? null,
+          ...(credential ? { credential } : {}),
+        },
+      },
       token,
     },
   )
+}
+
+export function bindPackageCredential(
+  token: string,
+  input: BindPackageCredentialInput,
+): Promise<{ bindPackageCredential: PackageCredentialBindingResult }> {
+  return gql<{ bindPackageCredential: PackageCredentialBindingResult }>({
+    query: `mutation BindPackageCredential($input: BindPackageCredentialInput!) {
+      bindPackageCredential(input: $input) {
+        stockId
+        packageId
+        publicCode
+        status
+        consumptionPending
+        boundAt
+      }
+    }`,
+    variables: { input },
+    token,
+  })
+}
+
+export function fetchPackageByTrackingCode(
+  token: string,
+  code: string,
+): Promise<{ packageByTrackingCode: DeliveryPackage | null }> {
+  const raw = code.trim()
+  const cleaned = /^CRD1\./i.test(raw.replace(/^TWESE_CODE:/i, '').trim())
+    ? raw
+    : raw.toUpperCase()
+  return gql<{ packageByTrackingCode: DeliveryPackage | null }>({
+    query: `query PackageByTrackingCode($code: String!) {
+      packageByTrackingCode(code: $code) { ${PACKAGE_FIELDS} }
+    }`,
+    variables: { code: cleaned },
+    token,
+  })
 }
 
 export interface CreatePackageInput {
@@ -917,8 +996,11 @@ export function toPackageItem(pkg: DeliveryPackage, meId: string): PackageItem {
  * No authentication required by ikuriyebackend.
  */
 export async function fetchPublicTracking(code: string): Promise<PublicTracking | null> {
-  const cleanCode = code.trim().toUpperCase()
-  if (!cleanCode) return null
+  const raw = code.trim()
+  if (!raw) return null
+  const cleanCode = /^CRD1\./i.test(raw.replace(/^TWESE_CODE:/i, '').trim())
+    ? raw
+    : raw.toUpperCase()
   const data = await gql<{ publicTracking: PublicTracking | null }>({
     query: `query PublicTracking($code: String!) {
       publicTracking(code: $code) {

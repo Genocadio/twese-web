@@ -156,7 +156,13 @@ interface WorkspaceActions {
   goToPage: (page: number) => Promise<void>
   /** Move an office queue to a specific server-side page. */
   goToOfficeQueuePage: (queue: 'incoming' | 'outgoing', page: number) => Promise<void>
-  acceptTransfer: (transferId: string, code?: string, opts?: { successMessage?: string }) => Promise<void>
+  acceptTransfer: (
+    transferId: string,
+    code?: string,
+    opts?: { successMessage?: string; credential?: api.AcceptTransferCredentialInput | null },
+  ) => Promise<void>
+  bindPackageCredential: (input: api.BindPackageCredentialInput) => Promise<api.PackageCredentialBindingResult>
+  lookupPackageByCode: (code: string) => Promise<PackageItem | null>
   claimPackage: (packageId: string) => Promise<void>
   createPackage: (input: api.CreatePackageInput) => Promise<{
     packageId: string
@@ -1015,7 +1021,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   )
 
   const acceptTransfer = useCallback(
-    async (transferId: string, code?: string, opts?: { successMessage?: string }) => {
+    async (
+      transferId: string,
+      code?: string,
+      opts?: { successMessage?: string; credential?: api.AcceptTransferCredentialInput | null },
+    ) => {
       ensurePackageActionsAllowed()
       if (token === 'demo-token') {
         patch((prev) => ({
@@ -1025,7 +1035,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         toast.success(opts?.successMessage ?? 'Transfer accepted')
         return
       }
-      await runMutation(() => api.acceptTransfer(token!, transferId, code))
+      await runMutation(() => api.acceptTransfer(token!, transferId, code, opts?.credential ?? null))
       // Immediately remove the accepted transfer from local state so it
       // disappears from the inbox without waiting for the next 60 s sync.
       patch((prev) => ({
@@ -1035,6 +1045,47 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       toast.success(opts?.successMessage ?? 'Transfer accepted')
     },
     [token, runMutation, patch],
+  )
+
+  const bindPackageCredential = useCallback(
+    async (input: api.BindPackageCredentialInput): Promise<api.PackageCredentialBindingResult> => {
+      ensurePackageActionsAllowed()
+      if (token === 'demo-token') {
+        const result: api.PackageCredentialBindingResult = {
+          stockId: `stk-${Date.now()}`,
+          packageId: input.packageId,
+          publicCode: input.credential.slice(0, 6).toUpperCase(),
+          status: 'CONSUMED',
+          consumptionPending: false,
+          boundAt: new Date().toISOString(),
+        }
+        toast.success(`Sticker ${result.publicCode} bound to package`)
+        return result
+      }
+      const { bindPackageCredential: bound } = await runMutation(() => api.bindPackageCredential(token!, input))
+      toast.success(`Sticker ${bound.publicCode} bound to package`)
+      return bound
+    },
+    [token, runMutation],
+  )
+
+  const lookupPackageByCode = useCallback(
+    async (code: string): Promise<PackageItem | null> => {
+      const trimmed = code.trim()
+      if (!trimmed) return null
+      if (token === 'demo-token') {
+        const needle = trimmed.toLowerCase()
+        return state.packages.find((p) => p.trackingCode.toLowerCase() === needle) ?? null
+      }
+      try {
+        const { packageByTrackingCode } = await api.fetchPackageByTrackingCode(token!, trimmed)
+        if (!packageByTrackingCode) return null
+        return toPackageItem(packageByTrackingCode, meId)
+      } catch {
+        return null
+      }
+    },
+    [token, state.packages, meId],
   )
 
   const claimPackage = useCallback(
@@ -1556,6 +1607,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       goToPage,
       goToOfficeQueuePage,
       acceptTransfer,
+      bindPackageCredential,
+      lookupPackageByCode,
       claimPackage,
       createPackage,
       assignPackagesToDriver,
@@ -1579,7 +1632,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       getSecureCode,
     }),
     [
-      state, refresh, goToPage, goToOfficeQueuePage, acceptTransfer, claimPackage, createPackage, assignPackagesToDriver,
+      state, refresh, goToPage, goToOfficeQueuePage, acceptTransfer, bindPackageCredential, lookupPackageByCode, claimPackage, createPackage, assignPackagesToDriver,
       objectToDriverAssignments, claimOfficePackages, disputeOfficeClaims, advanceStatus,
       initiateDelivery, confirmDelivery, regenerateDeliveryCode, createTransferForPackages,
       cancelTransfer, confirmTransfer, rejectTransfer, regenerateTransferCode, openPackageFromNotice, clearFocusedPackage, markRead, markAllRead,

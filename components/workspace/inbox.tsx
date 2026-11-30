@@ -20,7 +20,8 @@ import { cn } from '@/lib/utils'
 import { toPackageItem } from '@/lib/api'
 import { isOfficeClaimable, packageOfficeDirections } from '@/lib/office-claim-policy.mjs'
 import { officePageRange } from '@/lib/office-queue-policy.mjs'
-import { CodePromptDialog, CodeRevealDialog, ConfirmDialog } from './dialogs'
+import { AcceptTransferDialog, ConfirmDialog } from './dialogs'
+import type { TagCredentialValue } from './tag-credential-input'
 import { PackageDetail } from './package-detail'
 
 type Tab = 'transfers' | 'offers' | 'incoming' | 'outgoing'
@@ -163,21 +164,26 @@ export function CustodyInbox({
     setViewTransferPackage(findPackageForTransfer(packageId) ?? stubPackageItem(packageId))
   }
 
-  async function acceptAuto(transfer: Transfer) {
+  async function acceptWithOptionalTag(
+    transfer: Transfer,
+    payload: { transferCode?: string; tagCredential: TagCredentialValue | null },
+    packageIdOverride?: string,
+  ) {
     setBusyId(transfer.id)
     try {
-      await workspace.acceptTransfer(transfer.id)
-    } catch {
-      /* toasted */
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function acceptSecure(transfer: Transfer, code: string) {
-    setBusyId(transfer.id)
-    try {
-      await workspace.acceptTransfer(transfer.id, code)
+      const credential =
+        payload.tagCredential && payload.tagCredential.credential.trim()
+          ? {
+              packageId: packageIdOverride ?? transfer.packages[0]?.packageId ?? null,
+              credential: payload.tagCredential.credential.trim(),
+              source: payload.tagCredential.source,
+              idempotencyKey:
+                typeof crypto !== 'undefined' && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `${transfer.id}-${Date.now()}`,
+            }
+          : null
+      await workspace.acceptTransfer(transfer.id, payload.transferCode, { credential })
       setCodePrompt(null)
     } catch {
       /* toasted */
@@ -338,7 +344,18 @@ export function CustodyInbox({
                               </Button>
                             )}
                             {!isPassengerOnly && transfer.ruleType === 'AUTO' && (
-                              <Button size="sm" className="flex-1 gap-1.5 bg-[#1f2523] text-white hover:bg-[#343b37]" disabled={busyId === transfer.id} onClick={() => void acceptAuto(transfer)}>
+                              <Button
+                                size="sm"
+                                className="flex-1 gap-1.5 bg-[#1f2523] text-white hover:bg-[#343b37]"
+                                disabled={busyId === transfer.id}
+                                onClick={() =>
+                                  setCodePrompt({
+                                    transfer,
+                                    title: 'Accept package transfer',
+                                    description: 'Confirm acceptance and optionally scan or enter a physical sticker tag ID.',
+                                  })
+                                }
+                              >
                                 {busyId === transfer.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
                                 Accept
                               </Button>
@@ -410,10 +427,16 @@ export function CustodyInbox({
                               <Button
                                 size="sm"
                                 className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
-                                disabled={busyId === offer.id}
-                                onClick={() => void claim(offer.id)}
+                                disabled={busyId === offer.id || busyId === activeTransfer.id}
+                                onClick={() =>
+                                  setCodePrompt({
+                                    transfer: activeTransfer,
+                                    title: `Accept ${offer.trackingCode}`,
+                                    description: 'Confirm acceptance and optionally scan or enter a physical sticker tag ID.',
+                                  })
+                                }
                               >
-                                {busyId === offer.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                                {busyId === activeTransfer.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
                                 Accept
                               </Button>
                             )}
@@ -621,15 +644,16 @@ export function CustodyInbox({
         onConfirm={() => void confirmRun()}
         onClose={() => setConfirm(null)}
       />
-      <CodePromptDialog
-        key={codePrompt ? `code-${codePrompt.transfer.id}` : 'none'}
+      <AcceptTransferDialog
+        key={codePrompt ? `accept-${codePrompt.transfer.id}` : 'none'}
         open={!isPassengerOnly && Boolean(codePrompt)}
         title={codePrompt?.title ?? ''}
         description={codePrompt?.description}
-        placeholder="XXXXXXXX"
+        requireTransferCode={codePrompt?.transfer.ruleType === 'SECURE'}
+        confirmLabel={codePrompt?.transfer.ruleType === 'SECURE' ? 'Verify & accept' : 'Accept transfer'}
         busy={busyId === codePrompt?.transfer.id}
-        onConfirm={(code) => {
-          if (codePrompt) void acceptSecure(codePrompt.transfer, code)
+        onConfirm={(payload) => {
+          if (codePrompt) void acceptWithOptionalTag(codePrompt.transfer, payload)
         }}
         onClose={() => setCodePrompt(null)}
       />

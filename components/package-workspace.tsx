@@ -10,6 +10,7 @@ import {
   Package,
   PackageCheck,
   Plus,
+  QrCode,
   Search,
   Send,
   Sparkles,
@@ -20,6 +21,8 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { QrScannerDialog } from '@/components/ui/qr-scanner-dialog'
+import { toast } from 'react-toastify'
 import { useAuth } from '@/lib/auth'
 import { useWorkspace } from '@/lib/store'
 import { statusClass, statusLabel, TRANSFER_RULE_LABEL } from '@/lib/status'
@@ -74,6 +77,9 @@ export function PackageWorkspace() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<FilterKey>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [scannedPackage, setScannedPackage] = useState<PackageItem | null>(null)
+  const [qrSearchOpen, setQrSearchOpen] = useState(false)
+  const [qrLookupBusy, setQrLookupBusy] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [inboxOpen, setInboxOpen] = useState(false)
   // Bulk direct-assignment selection (office -> driver).
@@ -97,9 +103,31 @@ export function PackageWorkspace() {
 
   const selected =
     workspace.packages.find((item) => item.id === selectedId) ??
+    (scannedPackage && scannedPackage.id === selectedId ? scannedPackage : null) ??
     (workspace.focusedPackageId && workspace.focusedPackageId === selectedId
       ? stubPackageItem(workspace.focusedPackageId)
       : null)
+
+  async function handleQrSearch(raw: string) {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    setQrLookupBusy(true)
+    try {
+      const found = await workspace.lookupPackageByCode(trimmed)
+      if (found) {
+        setScannedPackage(found)
+        setSelectedId(found.id)
+        setQuery(found.trackingCode)
+      } else if (/^CRD1\./i.test(trimmed.replace(/^TWESE_CODE:/i, '').trim())) {
+        toast.error('No package is bound to that QR sticker')
+      } else {
+        setQuery(trimmed)
+        toast.info(`Filtered by "${trimmed}" — no exact server match found`)
+      }
+    } finally {
+      setQrLookupBusy(false)
+    }
+  }
 
   // Quick actions rendered inline on list rows or detail header
   const [deliverItem, setDeliverItem] = useState<PackageItem | null>(null)
@@ -256,25 +284,44 @@ export function PackageWorkspace() {
         {/* Top Control Toolbar — Search, New Package, and Inbox on SAME line */}
         <div className="shrink-0 border-b border-border bg-card/90 p-3 space-y-2.5">
           <div className="flex items-center gap-2">
-            {/* Search Input */}
+            {/* Search Input + QR Scan Icon */}
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search packages, recipient, code…"
-                className="h-11 w-full rounded-xl bg-background pl-9 pr-9 text-base placeholder:text-muted-foreground/75 focus-visible:ring-1 focus-visible:ring-primary sm:h-9 sm:pl-8.5 sm:pr-8 sm:text-sm"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && query.trim()) {
+                    event.preventDefault()
+                    void handleQrSearch(query)
+                  }
+                }}
+                placeholder="Search packages, tag ID, code…"
+                className={cn(
+                  'h-11 w-full rounded-xl bg-background pl-9 text-base placeholder:text-muted-foreground/75 focus-visible:ring-1 focus-visible:ring-primary sm:h-9 sm:pl-8.5 sm:text-sm',
+                  query ? 'pr-16' : 'pr-10',
+                )}
               />
               {query && (
                 <button
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setQuery('')}
-                  className="absolute right-2.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                  className="absolute right-9 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                aria-label="Scan QR code to search"
+                title="Scan QR code to search package"
+                disabled={qrLookupBusy}
+                onClick={() => setQrSearchOpen(true)}
+                className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              >
+                {qrLookupBusy ? <Loader2 className="size-3.5 animate-spin" /> : <QrCode className="size-3.5" />}
+              </button>
             </div>
 
             {!isPassengerOnly && (
@@ -684,6 +731,14 @@ export function PackageWorkspace() {
 
       {/* Create Package Dialog */}
       <CreatePackageDialog open={!isPassengerOnly && createOpen} onClose={() => setCreateOpen(false)} />
+
+      <QrScannerDialog
+        open={qrSearchOpen}
+        onClose={() => setQrSearchOpen(false)}
+        onScan={(scanned) => void handleQrSearch(scanned)}
+        title="Scan QR code to find package"
+        description="Scan a package sticker QR or Twese tracking QR code to jump straight to that package."
+      />
 
       {/* Quick-row actions dialogs */}
       {!isPassengerOnly && (

@@ -13,11 +13,13 @@ import {
   Loader2,
   MessageCircle,
   Package,
+  QrCode,
   Search,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { QrScannerDialog } from '@/components/ui/qr-scanner-dialog'
 import { fetchPublicTracking } from '@/lib/api'
 import { statusLabel, trackingEventLabel } from '@/lib/format'
 import { buildTrackingUrl, buildWhatsAppUrl } from '@/lib/share'
@@ -49,19 +51,29 @@ export function TrackingView({ initialCode }: { initialCode: string }) {
   const [pkg, setPkg] = useState<PublicTracking | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [scannerOpen, setScannerOpen] = useState(false)
 
   async function handleTrack(codeToLookup: string) {
-    const code = codeToLookup.trim().toUpperCase()
-    if (!code) return
+    const raw = codeToLookup.trim()
+    if (!raw) return
+    const isQrToken = /^CRD1\./i.test(raw.replace(/^TWESE_CODE:/i, '').trim())
+    const code = isQrToken ? raw : raw.toUpperCase()
     setError(null)
     setBusy(true)
     try {
       const result = await fetchPublicTracking(code)
       if (!result) {
-        setError(`No package found for tracking code "${code}". Please check the code and try again.`)
+        setError(
+          isQrToken
+            ? 'No package found for this QR sticker. Please verify the sticker is bound to a package.'
+            : `No package found for tracking code "${code}". Please check the code and try again.`,
+        )
         setPkg(null)
       } else {
         setPkg(result)
+        if (isQrToken) {
+          setTrackingCode(result.trackingCode)
+        }
       }
     } catch (err: any) {
       setError(err?.message || 'Could not look up package tracking info. Please check your connection and try again.')
@@ -141,11 +153,20 @@ export function TrackingView({ initialCode }: { initialCode: string }) {
               <Input
                 type="text"
                 value={trackingCode}
-                onChange={(e) => setTrackingCode(e.target.value.toUpperCase())}
-                placeholder="Enter tracking code (e.g. CAV-123456)"
-                className="h-12 pl-11 font-mono text-base uppercase tracking-wider sm:h-11 sm:text-base"
+                onChange={(e) => setTrackingCode(e.target.value)}
+                placeholder="Enter tracking code or 6-char tag ID"
+                className="h-12 pl-11 pr-12 font-mono text-base tracking-wider sm:h-11 sm:text-base"
                 required
               />
+              <button
+                type="button"
+                aria-label="Scan package QR code"
+                title="Scan package QR code"
+                onClick={() => setScannerOpen(true)}
+                className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              >
+                <QrCode className="size-4" />
+              </button>
             </div>
             <Button
               type="submit"
@@ -156,6 +177,18 @@ export function TrackingView({ initialCode }: { initialCode: string }) {
               <span>{busy ? 'Tracking…' : 'Track'}</span>
             </Button>
           </form>
+
+          <QrScannerDialog
+            open={scannerOpen}
+            onClose={() => setScannerOpen(false)}
+            onScan={(scanned) => {
+              const isQrToken = /^CRD1\./i.test(scanned.replace(/^TWESE_CODE:/i, '').trim())
+              if (!isQrToken) setTrackingCode(scanned.toUpperCase())
+              void handleTrack(scanned)
+            }}
+            title="Scan package QR code"
+            description="Scan a NexID package sticker or Twese tracking QR code to track your package."
+          />
         </div>
 
         {/* Error message */}

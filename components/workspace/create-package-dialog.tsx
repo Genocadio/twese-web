@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { fetchOffices, searchLocations, uploadFile } from '@/lib/api'
 import type { TripLocation } from '@/lib/api'
 import { CodeRevealDialog } from './dialogs'
+import { TagCredentialInput, type TagCredentialValue } from './tag-credential-input'
 
 const TRANSFER_RULES: Array<{ value: TransferRuleType | 'NONE'; label: string; hint: string }> = [
   { value: 'NONE', label: 'No transfer', hint: 'Package stays in your custody' },
@@ -230,7 +231,8 @@ function LocationSuggestionInput({
 export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const workspace = useWorkspace()
   const { token } = useAuth()
-  const { createPackage } = workspace
+  const { createPackage, bindPackageCredential } = workspace
+  const [tagCredential, setTagCredential] = useState<TagCredentialValue | null>(null)
   const isPassengerOnly = workspace.isPassengerOnly
   const [busy, setBusy] = useState(false)
   // Web always creates FIXED_ROUTE packages (the Android app handles OPEN).
@@ -433,8 +435,21 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         idempotencySignatureRef.current = signature
       }
       const result = await createPackage({ ...input, idempotencyKey: idempotencyRef.current })
+      if (tagCredential && tagCredential.credential.trim()) {
+        try {
+          await bindPackageCredential({
+            packageId: result.packageId,
+            credential: tagCredential.credential.trim(),
+            source: tagCredential.source,
+            idempotencyKey: newIdempotencyKey(),
+          })
+        } catch {
+          toast.error('Package created, but sticker binding failed — you can retry from package details.')
+        }
+      }
       idempotencyRef.current = null
       idempotencySignatureRef.current = null
+      setTagCredential(null)
       clearAttachments()
       // Only a SECURE transfer produces a code worth revealing — NONE/AUTO
       // have nothing to show, so keep the dialog closed for those.
@@ -666,6 +681,12 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                 </p>
               )}
             </div>
+
+            <TagCredentialInput
+              value={tagCredential}
+              onChange={setTagCredential}
+              disabled={busy}
+            />
 
             <div className="flex flex-col gap-2">
               <p className="text-xs font-medium text-muted-foreground">Transfer rule</p>
