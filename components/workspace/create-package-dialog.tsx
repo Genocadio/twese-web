@@ -388,6 +388,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const valid = Boolean(
     office &&
     senderName.trim() &&
+    senderPhone.trim() &&
     receiverName.trim() &&
     receiverPhone.trim() &&
     destName.trim() &&
@@ -416,7 +417,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         .map((mediaId) => ({ mediaId }))
       const input = {
         deliveryType,
-        sender: { role: 'SENDER' as const, name: senderName.trim(), phone: senderPhone.trim() || null },
+        sender: { role: 'SENDER' as const, name: senderName.trim(), phone: senderPhone.trim() },
         receiver: { role: 'RECEIVER' as const, name: receiverName.trim(), phone: receiverPhone.trim() },
         origin: { type: 'ORIGIN' as const, latitude: originCoords[0], longitude: originCoords[1], placeName: originName.trim(), placeId: originPlaceId, officeLocationId: originOfficeLocationId },
         destination: { type: 'DESTINATION' as const, latitude: destCoords[0], longitude: destCoords[1], placeName: destName.trim(), placeId: destPlaceId, officeLocationId: destOfficeLocationId },
@@ -479,9 +480,23 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
           <div className="flex flex-col gap-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-muted-foreground">Sender</p>
-                <Input placeholder="Name" value={senderName} onChange={(event) => setSenderName(event.target.value)} />
-                <Input placeholder="Phone (optional)" value={senderPhone} onChange={(event) => setSenderPhone(event.target.value)} />
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Sender</p>
+                  <span className="text-[10px] font-medium text-rose-500">* Required</span>
+                </div>
+                <Input
+                  placeholder="Name *"
+                  value={senderName}
+                  onChange={(event) => setSenderName(event.target.value)}
+                  required
+                />
+                <Input
+                  placeholder="Phone number *"
+                  type="tel"
+                  value={senderPhone}
+                  onChange={(event) => setSenderPhone(event.target.value)}
+                  required
+                />
               </div>
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
