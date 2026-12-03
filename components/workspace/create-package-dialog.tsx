@@ -495,8 +495,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                 />
                 <PhoneInput
                   label="Phone number"
+                  withAsterisk
+                  description="Enter a valid phone number"
                   placeholder="Your phone number"
-                  defaultCountry="ru"
+                  defaultCountry="rw"
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -512,6 +514,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                 />
                 <PhoneInput
                   label="Phone number"
+                  withAsterisk
+                  description="Enter a valid phone number"
                   placeholder="Your phone number"
                   defaultCountry="rw"
                 />
