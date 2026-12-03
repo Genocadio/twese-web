@@ -1,3 +1,4 @@
+"use client"
 // PhoneInput with country selection and international support
 import React, { useState, useRef, useCallback } from 'react'
 
@@ -80,7 +81,7 @@ export function PhoneInputWithCountry({
         placeholder={placeholder}
         disabled={disabled}
         required={required}
-        className="w-full rounded-lg border border-border px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f07c42] disabled:cursor-not-allowed disabled:opacity-50"
+        className="w-full rounded-lg border border-border px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f07c42] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm"
       />
       
       {showCountryDropdown && (
@@ -96,7 +97,7 @@ export function PhoneInputWithCountry({
                 <span className="text-xs font-medium">{country.dialCode}</span>
                 <span className="text-xs text-muted-foreground">{country.name}</span>
               </div>
-            ))}
+            ))
           </div>
         </div>
       )}

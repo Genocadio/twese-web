@@ -1,6 +1,6 @@
 'use client'
 
-import { PhoneInputWithCountry } from "@/components/common/PhoneInputWithCountry"
+import { PhoneInput } from '@mantine/core'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -493,10 +493,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setSenderName(event.target.value)}
                   required
                 />
-                <PhoneInputWithCountry
-                  value={senderPhone}
-                  onChange={(v) => setSenderPhone(v)}
-                  required
+                <PhoneInput
+                  label="Phone number"
+                  placeholder="Your phone number"
+                  defaultCountry="ru"
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -510,10 +510,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setReceiverName(event.target.value)}
                   required
                 />
-                <PhoneInputWithCountry
-                  value={receiverPhone}
-                  onChange={(v) => setReceiverPhone(v)}
-                  required
+                <PhoneInput
+                  label="Phone number"
+                  placeholder="Your phone number"
+                  defaultCountry="rw"
                 />
               </div>
             </div>
