@@ -1,5 +1,6 @@
 'use client'
 
+import { PhoneInputWithCountry } from "@/components/common/PhoneInputWithCountry"
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -492,11 +493,9 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setSenderName(event.target.value)}
                   required
                 />
-                <Input
-                  placeholder="Phone number *"
-                  type="tel"
+                <PhoneInputWithCountry
                   value={senderPhone}
-                  onChange={(event) => setSenderPhone(event.target.value)}
+                  onChange={(v) => setSenderPhone(v)}
                   required
                 />
               </div>
@@ -511,11 +510,9 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setReceiverName(event.target.value)}
                   required
                 />
-                <Input
-                  placeholder="Phone number *"
-                  type="tel"
+                <PhoneInputWithCountry
                   value={receiverPhone}
-                  onChange={(event) => setReceiverPhone(event.target.value)}
+                  onChange={(v) => setReceiverPhone(v)}
                   required
                 />
               </div>
