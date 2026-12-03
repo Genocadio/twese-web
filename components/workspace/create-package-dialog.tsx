@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw } from 'lucide-react'
+import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import {
@@ -177,7 +177,7 @@ function LocationSuggestionInput({
           type="text"
           value={value}
           placeholder={placeholder}
-          className={`flex h-11 w-full rounded-xl border border-border bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f07c42] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''}`}
+          className={`flex h-11 w-full rounded-xl border border-border bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f07c42] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''} dark:bg-zinc-900 dark:text-white`}
           onFocus={() => setShowDropdown(true)}
           onChange={(e) => {
             onChange(e.target.value)
@@ -238,6 +238,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   // Web always creates FIXED_ROUTE packages (the Android app handles OPEN).
   const deliveryType: DeliveryType = 'FIXED_ROUTE'
   const [ruleType, setRuleType] = useState<TransferRuleType | 'NONE'>('AUTO')
+  // Track whether transfer rules panel is expanded
+  const [rulesExpanded, setRulesExpanded] = useState(false)
 
   const [senderName, setSenderName] = useState('')
   const [senderPhone, setSenderPhone] = useState('')
@@ -705,24 +707,46 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
 
             <div className="flex flex-col gap-2">
               <p className="text-xs font-medium text-muted-foreground">Transfer rule</p>
-              <div className="grid grid-cols-2 gap-2">
-                {TRANSFER_RULES.map((rule) => (
-                  <button
-                    key={rule.value}
-                    onClick={() => setRuleType(rule.value)}
-                    className={cn(
-                      'rounded-xl border p-3 text-left transition-colors',
-                      ruleType === rule.value ? 'border-[#1f2523] bg-[#1f2523] text-white' : 'border-border hover:bg-muted/50',
-                    )}
-                  >
-                    <p className="text-xs font-semibold">{rule.label}</p>
-                    <p className={cn('mt-1 text-[10px] leading-relaxed', ruleType === rule.value ? 'text-white/60' : 'text-muted-foreground')}>
-                      {rule.hint}
-                    </p>
-                  </button>
-                ))}
-              </div>
-              <p className="text-[10px] text-muted-foreground">
+
+              {/* Collapsible rules panel */}
+              <details className="cursor-pointer {
+                !rulesExpanded
+                  ? 'border-b border-border hover:bg-muted/50'
+                  : 'border-b-0'
+              }" open={rulesExpanded} onToggle={setRulesExpanded}>
+                <summary className="flex items-center gap-2 p-1 rounded-xl border border-border hover:bg-muted/50 transition-colors">
+                  <span className="text-xs font-medium">{ruleType}</span>
+                  <ChevronDown className="size-4 shrink-0 opacity-60" />
+                </summary>
+                {rulesExpanded && (
+                  <div className="mt-2 p-3 rounded-xl border border-border bg-background shadow-sm {
+                    dark: 'bg-zinc-800'
+                  }">
+                    {TRANSFER_RULES.map((rule) => (
+                      <button
+                        key={rule.value}
+                        onClick={() => {
+                          setRuleType(rule.value)
+                          setRulesExpanded(false)
+                        }}
+                        className={cn(
+                          'w-full rounded-xl border p-2 text-left transition-colors',
+                          ruleType === rule.value
+                            ? 'bg-[#1f2523] text-white'
+                            : 'hover:bg-muted/50',
+                        )}
+                      >
+                        <p className="text-xs font-semibold">{rule.label}</p>
+                        <p className={cn('mt-1 text-[10px] leading-relaxed', ruleType === rule.value ? 'text-white/60' : 'text-muted-foreground')}>
+                          {rule.hint}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </details>
+
+              <p className="text-[10px] text-muted-foreground mt-2">
                 Driver choice is handled from the workspace after the package is created.
               </p>
             </div>
