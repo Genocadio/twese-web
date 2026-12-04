@@ -82,6 +82,8 @@ export function stubPackageItem(packageId: string): PackageItem {
     status: 'CREATED',
     sender: '',
     receiver: '',
+    senderPhone: null,
+    receiverPhone: null,
     origin: '',
     destination: '',
     weight: null,

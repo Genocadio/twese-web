@@ -336,6 +336,8 @@ export interface PackageItem {
   status: PackageStatus
   sender: string
   receiver: string
+  senderPhone: string | null
+  receiverPhone: string | null
   origin: string
   destination: string
   /** Stable office-location IDs used by office-scoped queues and badges. */

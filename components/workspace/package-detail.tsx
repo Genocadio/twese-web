@@ -12,6 +12,7 @@ import {
   MapPin,
   MessageCircle,
   Package,
+  Phone,
   Send,
   ShieldCheck,
   Truck,
@@ -62,7 +63,22 @@ export function PackageDetail({
   const [full, setFull] = useState<PackageItem | null>(null)
   const [busyCancel, setBusyCancel] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
+  const [copiedPhone, setCopiedPhone] = useState<string | null>(null)
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null)
+  const [isMobileBrowser, setIsMobileBrowser] = useState(false)
+
+  useEffect(() => {
+    const check = () => {
+      const ua = navigator.userAgent || ''
+      const mobileUa = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(ua)
+      const touch = navigator.maxTouchPoints > 1 || window.matchMedia('(pointer: coarse)').matches
+      const narrow = window.innerWidth < 768
+      setIsMobileBrowser(mobileUa || (touch && narrow))
+    }
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [])
 
   // Fetch full details (timeline, custody trail, media) on selection
   useEffect(() => {
@@ -105,6 +121,42 @@ export function PackageDetail({
   function shareTrackingOnWhatsApp() {
     if (!pkg.trackingCode) return
     window.open(buildWhatsAppUrl(pkg.trackingCode), '_blank', 'noopener,noreferrer')
+  }
+
+  function copyPhone(phone: string | null | undefined, key: 'sender' | 'receiver') {
+    if (!phone) return
+    void navigator.clipboard.writeText(phone)
+    setCopiedPhone(key)
+    setTimeout(() => setCopiedPhone((current) => (current === key ? null : current)), 2000)
+  }
+
+  function renderPhoneActions(phone: string | null | undefined, key: 'sender' | 'receiver') {
+    if (!phone) return null
+    const telHref = `tel:${phone.replace(/[^+\d]/g, '')}`
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="min-w-0 font-mono text-xs text-foreground/90 break-all">{phone}</span>
+        <button
+          type="button"
+          onClick={() => copyPhone(phone, key)}
+          className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
+          title="Copy phone number"
+        >
+          {copiedPhone === key ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
+          {copiedPhone === key ? 'Copied' : 'Copy'}
+        </button>
+        {isMobileBrowser && (
+          <a
+            href={telHref}
+            className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-all hover:bg-primary/10 active:scale-95"
+            title="Call"
+          >
+            <Phone className="size-3" />
+            Call
+          </a>
+        )}
+      </div>
+    )
   }
 
   const content = (
@@ -241,6 +293,7 @@ export function PackageDetail({
               <User className="size-3.5" /> Sender Information
             </div>
             <p className="mt-2 text-sm font-semibold">{pkg.sender}</p>
+            {renderPhoneActions(pkg.senderPhone, 'sender')}
             <p className="mt-1 text-xs text-muted-foreground">Origin: {pkg.origin}</p>
           </div>
 
@@ -249,6 +302,7 @@ export function PackageDetail({
               <UserRound className="size-3.5" /> Recipient Information
             </div>
             <p className="mt-2 text-sm font-semibold">{pkg.receiver}</p>
+            {renderPhoneActions(pkg.receiverPhone, 'receiver')}
             <p className="mt-1 text-xs text-muted-foreground">Destination: {pkg.destination}</p>
           </div>
         </div>

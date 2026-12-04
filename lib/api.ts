@@ -966,6 +966,8 @@ export function toPackageItem(pkg: DeliveryPackage, meId: string): PackageItem {
     status: pkg.status,
     sender: sender?.name ?? 'Sender',
     receiver: receiver?.name ?? 'Receiver',
+    senderPhone: sender?.phone ?? null,
+    receiverPhone: receiver?.phone ?? null,
     origin: origin?.placeName ?? 'Origin',
     destination: destination?.placeName ?? 'Destination',
     originOfficeLocationId: origin?.officeLocationId ?? null,
