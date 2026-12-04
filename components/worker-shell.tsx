@@ -92,7 +92,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
           </p>
           <div className="mt-5 flex flex-col gap-2">
             <Button
-              className="h-9 w-full gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+              className="h-9 w-full gap-2 bg-primary text-white hover:bg-primary/90"
               onClick={() => void retryBootstrap()}
             >
               <RefreshCcw className="size-3.5" /> Try again
@@ -117,7 +117,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
           </p>
           <div className="mt-5 flex flex-col gap-2">
             <Button
-              className="h-9 w-full gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+              className="h-9 w-full gap-2 bg-primary text-white hover:bg-primary/90"
               onClick={() => void retryBootstrap()}
             >
               <RefreshCcw className="size-3.5" /> Try again
@@ -145,7 +145,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
             <span className="font-mono">WORKER</span> and <span className="font-mono">DRIVER</span> accounts — use the
             Twese admin console instead.
           </p>
-          <Button className="mt-5 h-9 w-full gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]" onClick={logout}>
+          <Button className="mt-5 h-9 w-full gap-2 bg-primary text-white hover:bg-primary/90" onClick={logout}>
             <LogOut className="size-3.5" /> Log out
           </Button>
         </div>

@@ -177,7 +177,7 @@ function LocationSuggestionInput({
           type="text"
           value={value}
           placeholder={placeholder}
-          className={`flex h-11 w-full rounded-xl border border-border bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f07c42] disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''} dark:bg-zinc-900 dark:text-white`}
+          className={`flex h-11 w-full rounded-xl border border-border bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''} dark:bg-zinc-900 dark:text-white`}
           onFocus={() => setShowDropdown(true)}
           onChange={(e) => {
             onChange(e.target.value)
@@ -591,7 +591,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   <select
                     value={category}
                     onChange={(event) => setCategory(event.target.value)}
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-[#f07c42]"
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                     aria-label="Category"
                   >
                     <option value="">Category</option>
@@ -601,7 +601,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   </select>
                 </div>
                 <label className="mt-0.5 inline-flex w-fit items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                  <input type="checkbox" checked={fragile} onChange={(event) => setFragile(event.target.checked)} className="size-3.5 accent-[#f07c42]" />
+                  <input type="checkbox" checked={fragile} onChange={(event) => setFragile(event.target.checked)} className="size-3.5 accent-primary" />
                   Fragile item
                 </label>
               </div>
@@ -612,7 +612,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   placeholder="Item notes (optional)"
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  className="min-h-[62px] w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:border-[#f07c42] focus:outline-none focus:ring-2 focus:ring-[#f07c42]/20 sm:text-sm"
+                  className="min-h-[62px] w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:text-sm"
                 />
               </div>
             </div>
@@ -733,7 +733,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                       className={cn(
                         'rounded-lg px-2 py-1.5 text-center text-[11px] font-medium transition-all cursor-pointer',
                         active
-                          ? 'bg-[#1f2523] text-white shadow-xs dark:bg-[#f07c42] dark:text-white'
+                          ? 'bg-primary text-primary-foreground shadow-xs'
                           : 'text-muted-foreground hover:bg-background/70 hover:text-foreground',
                       )}
                     >
@@ -750,7 +750,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               Cancel
             </Button>
             <Button
-              className="gap-2 bg-[#f07c42] text-white hover:bg-[#e3743e]"
+              className="gap-2 bg-primary text-white hover:bg-primary/90"
               disabled={!valid || busy || isUploading}
               onClick={() => void submit()}
             >

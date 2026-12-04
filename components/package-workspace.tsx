@@ -346,7 +346,7 @@ export function PackageWorkspace() {
                 <Button
                   size="sm"
                   onClick={() => setCreateOpen(true)}
-                  className="h-11 shrink-0 gap-1.5 rounded-xl bg-[#1f2523] px-3.5 text-sm font-semibold text-white shadow-xs hover:bg-[#343b37] active:scale-[0.98] interactive-btn sm:h-9 sm:text-xs"
+                  className="h-11 shrink-0 gap-1.5 rounded-xl bg-primary px-3.5 text-sm font-semibold text-white shadow-xs hover:bg-primary/90 active:scale-[0.98] interactive-btn sm:h-9 sm:text-xs"
                   title="Create new package"
                 >
                   <Plus className="size-3.5" />
@@ -384,7 +384,7 @@ export function PackageWorkspace() {
                   className={cn(
                     'flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all cursor-pointer active:scale-[0.98] sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[11px]',
                     active
-                      ? 'bg-[#1f2523] text-white shadow-xs dark:bg-primary dark:text-primary-foreground'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground interactive-tap'
                   )}
                 >
@@ -407,7 +407,7 @@ export function PackageWorkspace() {
                 className={cn(
                   'ml-auto shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
                   allAssignableSelected
-                    ? 'bg-[#1f2523] text-white dark:bg-primary dark:text-primary-foreground'
+                    ? 'bg-primary text-primary-foreground'
                     : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
@@ -424,7 +424,7 @@ export function PackageWorkspace() {
               </span>
               <Button
                 size="sm"
-                className="h-8 shrink-0 gap-1.5 rounded-lg bg-[#1f2523] px-2.5 text-xs text-white hover:bg-[#343b37] interactive-btn"
+                className="h-8 shrink-0 gap-1.5 rounded-lg bg-primary px-2.5 text-xs text-white hover:bg-primary/90 interactive-btn"
                 onClick={() => setAssignDriverIds(selectedAssignableIds)}
               >
                 <Truck className="size-3.5" /> Assign to driver
@@ -485,7 +485,7 @@ export function PackageWorkspace() {
                   className={cn(
                     'group relative flex min-h-20 w-full flex-col gap-1.5 p-3.5 text-left transition-all duration-150 cursor-pointer active:bg-muted/70',
                     isSelected
-                      ? 'bg-primary/5 dark:bg-primary/10 border-l-[3.5px] border-l-[#1f2523] dark:border-l-primary shadow-2xs'
+                      ? 'bg-primary/5 dark:bg-primary/10 border-l-[3.5px] border-l-primary shadow-2xs'
                       : 'border-l-[3.5px] border-l-transparent hover:bg-muted/50 interactive-card'
                   )}
                 >
@@ -499,7 +499,7 @@ export function PackageWorkspace() {
                           checked={selectedAssignableIds.includes(item.id)}
                           onClick={(event) => event.stopPropagation()}
                           onChange={() => toggleSelected(item.id)}
-                          className="size-4 shrink-0 cursor-pointer accent-[#1f2523]"
+                          className="size-4 shrink-0 cursor-pointer accent-primary"
                         />
                       )}
                       <PackageCheck className={cn('size-4 shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
@@ -562,7 +562,7 @@ export function PackageWorkspace() {
                           event.stopPropagation()
                           setDeliverItem(item)
                         }}
-                        className="flex items-center gap-1 rounded-md bg-[#f07c42] px-2 py-0.5 text-[10px] font-semibold text-white transition-all hover:bg-[#e3743e] interactive-btn"
+                        className="flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white transition-all hover:bg-primary/90 interactive-btn"
                       >
                         <Send className="size-2.5" /> Deliver
                       </button>
@@ -575,7 +575,7 @@ export function PackageWorkspace() {
                           event.stopPropagation()
                           setConfirmItem(item)
                         }}
-                        className="flex items-center gap-1 rounded-md bg-[#1f2523] px-2 py-0.5 text-[10px] font-semibold text-white transition-all hover:bg-[#343b37] interactive-btn"
+                        className="flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white transition-all hover:bg-primary/90 interactive-btn"
                       >
                         <KeyRound className="size-2.5" /> Enter code
                       </button>
@@ -720,7 +720,7 @@ export function PackageWorkspace() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Button
                 onClick={() => setCreateOpen(true)}
-                className="h-11 gap-2 rounded-xl bg-[#1f2523] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#343b37] active:scale-[0.98] interactive-btn"
+                className="h-11 gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white shadow-xs hover:bg-primary/90 active:scale-[0.98] interactive-btn"
               >
                 <Plus className="size-4" /> New package
               </Button>

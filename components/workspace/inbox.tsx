@@ -259,7 +259,7 @@ export function CustodyInbox({
           <aside className="fixed inset-y-0 right-0 z-[65] flex w-full max-w-md flex-col border-l border-border bg-card shadow-2xl animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between border-b border-border p-4">
               <div className="flex items-center gap-2.5">
-                <div className="grid size-8 place-items-center rounded-lg bg-[#1f2523] text-white">
+                <div className="grid size-8 place-items-center rounded-lg bg-primary text-white">
                   <Inbox className="size-4" />
                 </div>
                 <div>
@@ -346,7 +346,7 @@ export function CustodyInbox({
                             {!isPassengerOnly && transfer.ruleType === 'AUTO' && (
                               <Button
                                 size="sm"
-                                className="flex-1 gap-1.5 bg-[#1f2523] text-white hover:bg-[#343b37]"
+                                className="flex-1 gap-1.5 bg-primary text-white hover:bg-primary/90"
                                 disabled={busyId === transfer.id}
                                 onClick={() =>
                                   setCodePrompt({
@@ -363,7 +363,7 @@ export function CustodyInbox({
                             {!isPassengerOnly && transfer.ruleType === 'SECURE' && (
                               <Button
                                 size="sm"
-                                className="flex-1 gap-1.5 bg-[#1f2523] text-white hover:bg-[#343b37]"
+                                className="flex-1 gap-1.5 bg-primary text-white hover:bg-primary/90"
                                 onClick={() => setCodePrompt({ transfer, title: `Accept ${transfer.ruleType} transfer`, description: `This transfer is code protected. Ask the sender for the 8-character code.` })}
                               >
                                 <KeyRound className="size-3.5" /> Enter code
@@ -426,7 +426,7 @@ export function CustodyInbox({
                             {!isPassengerOnly && activeTransfer && activeTransfer.status === 'PENDING' && activeTransfer.ruleType === 'AUTO' && (
                               <Button
                                 size="sm"
-                                className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
+                                className="flex-1 bg-primary text-white hover:bg-primary/90"
                                 disabled={busyId === offer.id || busyId === activeTransfer.id}
                                 onClick={() =>
                                   setCodePrompt({
@@ -443,7 +443,7 @@ export function CustodyInbox({
                             {!isPassengerOnly && activeTransfer && activeTransfer.status === 'PENDING' && activeTransfer.ruleType === 'SECURE' && (
                               <Button
                                 size="sm"
-                                className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
+                                className="flex-1 bg-primary text-white hover:bg-primary/90"
                                 onClick={() => setCodePrompt({ transfer: activeTransfer, title: 'Accept code-protected transfer', description: 'This transfer is code protected. Ask the sender for the 8-character code.' })}
                               >
                                 <KeyRound className="size-3.5" /> Enter code
@@ -483,7 +483,7 @@ export function CustodyInbox({
                     {!isPassengerOnly && selectedIncoming.length > 0 && (
                       <Button
                         size="sm"
-                        className="shrink-0 bg-[#1f2523] text-white hover:bg-[#343b37]"
+                        className="shrink-0 bg-primary text-white hover:bg-primary/90"
                         disabled={Boolean(busyId?.startsWith('claim-'))}
                         onClick={() => void claimIncoming(selectedIncoming)}
                       >
@@ -512,7 +512,7 @@ export function CustodyInbox({
                               {!isPassengerOnly && claimable && (
                                 <input
                                   type="checkbox"
-                                  className="mt-0.5 size-4 shrink-0 accent-[#1f2523]"
+                                  className="mt-0.5 size-4 shrink-0 accent-primary"
                                   checked={selected}
                                   onChange={() => toggleIncoming(pkg.id)}
                                   aria-label={`Select ${pkg.trackingCode}`}
@@ -549,7 +549,7 @@ export function CustodyInbox({
                             {!isPassengerOnly && claimable && (
                               <Button
                                 size="sm"
-                                className="flex-1 bg-[#f07c42] text-white hover:bg-[#e3743e]"
+                                className="flex-1 bg-primary text-white hover:bg-primary/90"
                                 disabled={busyId === `claim-${pkg.id}`}
                                 onClick={() => void claimIncoming([pkg.id])}
                               >

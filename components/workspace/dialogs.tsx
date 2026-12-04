@@ -43,7 +43,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button
-            className="gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+            className="gap-2 bg-primary text-white hover:bg-primary/90"
             onClick={onConfirm}
             disabled={busy}
           >
@@ -97,7 +97,7 @@ export function CodePromptDialog({
             Cancel
           </Button>
           <Button
-            className="gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+            className="gap-2 bg-primary text-white hover:bg-primary/90"
             disabled={!code.trim() || busy}
             onClick={() => onConfirm(code.trim())}
           >
@@ -166,7 +166,7 @@ export function AcceptTransferDialog({
             Cancel
           </Button>
           <Button
-            className="gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+            className="gap-2 bg-primary text-white hover:bg-primary/90"
             disabled={!canSubmit}
             onClick={() =>
               onConfirm({

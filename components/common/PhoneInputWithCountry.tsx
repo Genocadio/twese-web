@@ -309,7 +309,7 @@ export function PhoneInputWithCountry({
           'flex h-10 w-full items-stretch overflow-hidden rounded-lg border bg-background transition-colors sm:h-9',
           showError
             ? 'border-rose-500 focus-within:ring-2 focus-within:ring-rose-500/20'
-            : 'border-input focus-within:border-[#f07c42] focus-within:ring-2 focus-within:ring-[#f07c42]/20',
+            : 'border-input focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20',
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >
@@ -408,7 +408,7 @@ export function PhoneInputWithCountry({
                     onClick={() => handleSelectCountry(country)}
                     className={cn(
                       'flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/70 cursor-pointer',
-                      isSelected && 'bg-[#f07c42]/10 font-semibold text-[#f07c42]',
+                      isSelected && 'bg-primary/12 font-semibold text-primary',
                     )}
                   >
                     <span className="text-base leading-none">{country.flag}</span>
@@ -416,7 +416,7 @@ export function PhoneInputWithCountry({
                     <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                       {country.dialCode}
                     </span>
-                    {isSelected && <Check className="size-3.5 shrink-0 text-[#f07c42]" />}
+                    {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
                   </button>
                 )
               })

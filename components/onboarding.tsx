@@ -157,7 +157,7 @@ function JoinCompanyScreen({
   return (
     <div>
       <div className="flex items-center gap-2">
-        <span className="grid size-8 place-items-center rounded-lg bg-[#f07c42]/10 text-[#f07c42]">
+        <span className="grid size-8 place-items-center rounded-lg bg-primary/12 text-primary">
           <Building2 className="size-4" />
         </span>
         <div>
@@ -212,7 +212,7 @@ function JoinCompanyScreen({
           <Button
             type="submit"
             disabled={checking || !code.trim()}
-            className="mt-1 h-12 gap-2 bg-[#1f2523] text-white hover:bg-[#343b37] active:scale-[0.98]"
+            className="mt-1 h-12 gap-2 bg-primary text-white hover:bg-primary/90 active:scale-[0.98]"
           >
             {checking ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
             {checking ? 'Checking…' : 'Continue'}
@@ -227,7 +227,7 @@ function JoinCompanyScreen({
         <div className="mt-5 flex flex-col gap-3">
           <div className="rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex items-start gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#1f2523] text-[#d9e4dc]">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
                 <Building2 className="size-4" />
               </span>
               <div className="min-w-0">
@@ -247,7 +247,7 @@ function JoinCompanyScreen({
           <Button
             disabled={onboarding.busy}
             onClick={() => void onboarding.requestAccess(code)}
-            className="h-12 w-full gap-2 bg-[#1f2523] text-white hover:bg-[#343b37] active:scale-[0.98]"
+            className="h-12 w-full gap-2 bg-primary text-white hover:bg-primary/90 active:scale-[0.98]"
           >
             {onboarding.busy ? (
               <Loader2 className="size-4 animate-spin" />
@@ -275,7 +275,7 @@ function WaitingApprovalScreen({
   const companyName = onboarding.pendingAccess?.companyName
   return (
     <div className="flex flex-col items-center py-2 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-[#f07c42]/10 text-[#f07c42]">
+      <span className="grid size-12 place-items-center rounded-full bg-primary/12 text-primary">
         <Clock className="size-6" />
       </span>
       <h1 className="mt-4 text-base font-semibold">Awaiting approval</h1>

@@ -156,7 +156,7 @@ export function AssignDriverDialog({
             Cancel
           </Button>
           <Button
-            className="gap-2 bg-[#1f2523] text-white hover:bg-[#343b37]"
+            className="gap-2 bg-primary text-white hover:bg-primary/90"
             disabled={!driverId || ids.length === 0 || busy}
             onClick={() => void submit()}
           >

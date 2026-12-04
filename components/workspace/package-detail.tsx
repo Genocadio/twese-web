@@ -158,7 +158,7 @@ export function PackageDetail({
           {officeDeliver(pkg) && effectiveOnDeliver && (
             <Button
               onClick={() => effectiveOnDeliver(pkg)}
-              className="h-11 gap-2 bg-[#f07c42] text-sm font-semibold text-white hover:bg-[#e3743e] active:scale-[0.98] interactive-btn"
+              className="h-11 gap-2 bg-primary text-sm font-semibold text-white hover:bg-primary/90 active:scale-[0.98] interactive-btn"
             >
               <Send className="size-4" /> Deliver
             </Button>
@@ -167,7 +167,7 @@ export function PackageDetail({
           {awaitingConfirm(pkg) && effectiveOnConfirmDelivery && (
             <Button
               onClick={() => effectiveOnConfirmDelivery(pkg)}
-              className="h-11 gap-2 bg-[#1f2523] text-sm font-semibold text-white hover:bg-[#343b37] active:scale-[0.98] interactive-btn"
+              className="h-11 gap-2 bg-primary text-sm font-semibold text-white hover:bg-primary/90 active:scale-[0.98] interactive-btn"
             >
               <KeyRound className="size-4" /> Enter code
             </Button>

@@ -71,7 +71,7 @@ export function LoginScreen() {
                 />
               </div>
             </label>
-            <Button type="submit" disabled={busy} className="mt-2 h-12 gap-2 bg-[#1f2523] text-base text-white hover:bg-[#343b37] active:scale-[0.98]">
+            <Button type="submit" disabled={busy} className="mt-2 h-12 gap-2 bg-primary text-base text-white hover:bg-primary/90 active:scale-[0.98]">
               {busy && <Loader2 className="size-4 animate-spin" />}
               {busy ? 'Signing in…' : 'Sign in'}
             </Button>
