@@ -1,6 +1,6 @@
 'use client'
 
-import { PhoneInputWithCountry, isValidPhoneNumber } from '@/components/common/PhoneInputWithCountry'
+import { PhoneInputWithCountry, isValidPhoneNumber, areSamePhoneNumbers } from '@/components/common/PhoneInputWithCountry'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -388,12 +388,17 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
     setAttachments([])
   }
 
+  const sameSenderReceiverPhone = Boolean(
+    senderPhone.trim() && receiverPhone.trim() && areSamePhoneNumbers(senderPhone, receiverPhone),
+  )
+
   const valid = Boolean(
     office &&
     senderName.trim() &&
     isValidPhoneNumber(senderPhone) &&
     receiverName.trim() &&
     isValidPhoneNumber(receiverPhone) &&
+    !sameSenderReceiverPhone &&
     destName.trim() &&
     destSelected &&
     tagCredential?.credential.trim()
@@ -402,6 +407,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   async function submit() {
     if (isPassengerOnly) {
       toast.error('Passenger-only vehicles can review trips only and cannot create packages.')
+      return
+    }
+    if (sameSenderReceiverPhone) {
+      toast.error('Sender and receiver cannot have the same phone number.')
       return
     }
     if (!valid || busy || !office) return
@@ -522,6 +531,11 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   required
                   disabled={busy}
                 />
+                {sameSenderReceiverPhone && (
+                  <p className="text-[11px] font-medium text-rose-500">
+                    Sender and receiver cannot have the same phone number
+                  </p>
+                )}
               </div>
             </div>
 

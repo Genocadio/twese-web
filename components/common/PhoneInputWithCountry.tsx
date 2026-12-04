@@ -154,6 +154,26 @@ export function isValidPhoneNumber(e164: string): boolean {
   return validatePhoneNumber(e164).valid
 }
 
+function normalizePhoneDigits(raw: string): string {
+  let digits = (raw || '').replace(/\D/g, '')
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  while (digits.startsWith('0') && digits.length > 1) {
+    digits = digits.slice(1)
+  }
+  return digits
+}
+
+/** True when two phone strings refer to the same number (tolerating +250 vs 078... formats). */
+export function areSamePhoneNumbers(rawA: string, rawB: string): boolean {
+  const a = normalizePhoneDigits(rawA)
+  const b = normalizePhoneDigits(rawB)
+  if (!a || !b) return false
+  if (a === b) return true
+  if (a.length <= 9 && b.length > 9 && b.endsWith(a)) return true
+  if (b.length <= 9 && a.length > 9 && a.endsWith(b)) return true
+  return false
+}
+
 interface PhoneInputWithCountryProps {
   value: string
   onChange: (e164Value: string) => void
