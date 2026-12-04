@@ -675,6 +675,7 @@ export interface CreatePackageInput {
   transferRuleType?: TransferRuleType | null
   transferMatchCompanyId?: string | null
   transferMatchUserId?: string | null
+  credential?: AcceptTransferCredentialInput | null
 }
 
 export function createPackage(token: string, input: CreatePackageInput): Promise<{ createPackage: PackageCreation }> {
@@ -960,7 +961,7 @@ export function toPackageItem(pkg: DeliveryPackage, meId: string): PackageItem {
 
   return {
     id: pkg.id,
-    trackingCode: pkg.trackingCode,
+    trackingCode: pkg.trackingCode ?? '',
     deliveryType: pkg.deliveryType,
     status: pkg.status,
     sender: sender?.name ?? 'Sender',

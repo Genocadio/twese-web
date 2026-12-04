@@ -395,7 +395,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
     receiverName.trim() &&
     receiverPhone.trim() &&
     destName.trim() &&
-    destSelected
+    destSelected &&
+    tagCredential?.credential.trim()
   )
 
   async function submit() {
@@ -433,24 +434,24 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
         },
         transferRuleType: ruleType === 'NONE' ? null : ruleType,
       }
-      const signature = JSON.stringify(input)
+      const trimmedTag = tagCredential?.credential.trim() ?? ''
+      const signature = JSON.stringify({ ...input, tag: trimmedTag })
       if (!idempotencyRef.current || idempotencySignatureRef.current !== signature) {
         idempotencyRef.current = newIdempotencyKey()
         idempotencySignatureRef.current = signature
       }
-      const result = await createPackage({ ...input, idempotencyKey: idempotencyRef.current })
-      if (tagCredential && tagCredential.credential.trim()) {
-        try {
-          await bindPackageCredential({
-            packageId: result.packageId,
-            credential: tagCredential.credential.trim(),
-            source: tagCredential.source,
-            idempotencyKey: newIdempotencyKey(),
-          })
-        } catch {
-          toast.error('Package created, but sticker binding failed — you can retry from package details.')
-        }
-      }
+      const idemKey = idempotencyRef.current
+      const result = await createPackage({
+        ...input,
+        idempotencyKey: idemKey,
+        credential: trimmedTag
+          ? {
+              credential: trimmedTag,
+              source: tagCredential!.source,
+              idempotencyKey: idemKey,
+            }
+          : null,
+      })
       idempotencyRef.current = null
       idempotencySignatureRef.current = null
       setTagCredential(null)
@@ -704,6 +705,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               value={tagCredential}
               onChange={setTagCredential}
               disabled={busy}
+              label="Physical sticker / NexID code *"
+              helper="Required — scan the NexID QR sticker or enter its 7-character code."
             />
 
             <div className="flex flex-col gap-2">

@@ -29,8 +29,8 @@ export function TagCredentialInput({
   value,
   onChange,
   disabled = false,
-  label = 'Physical sticker / Tag ID (optional)',
-  helper = 'Scan the NexID QR sticker or type its 6-character tag ID to bind it to this package.',
+  label = 'Physical sticker / NexID code',
+  helper = 'Scan the NexID QR sticker or type its 7-character code to bind it to this package.',
 }: TagCredentialInputProps) {
   const [scannerOpen, setScannerOpen] = useState(false)
 
@@ -88,7 +88,7 @@ export function TagCredentialInput({
           <Input
             value={value?.credential ?? ''}
             onChange={(e) => handleTextChange(e.target.value)}
-            placeholder="e.g. 7K9P2M or scan QR sticker"
+            placeholder="e.g. P16HKHK or scan QR sticker"
             disabled={disabled}
             className="font-mono text-sm uppercase tracking-wider"
           />
@@ -114,7 +114,7 @@ export function TagCredentialInput({
         onClose={() => setScannerOpen(false)}
         onScan={handleQrScan}
         title="Scan package sticker QR"
-        description="Scan the NexID QR code printed on the physical sticker, or enter its 6-character tag ID below."
+        description="Scan the NexID QR code printed on the physical sticker, or enter its 7-character code below."
       />
     </div>
   )

@@ -158,7 +158,7 @@ export function AcceptTransferDialog({
             onChange={setTagCredential}
             disabled={busy}
             label="Physical sticker / Tag ID (optional)"
-            helper="Scan the NexID QR sticker or enter its 6-character tag ID to bind it atomically on acceptance."
+            helper="Scan the NexID QR sticker or enter its 7-character code to bind it atomically on acceptance."
           />
         </div>
         <DialogFooter>
