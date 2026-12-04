@@ -2,13 +2,12 @@
 
 import { PhoneInputWithCountry, isValidPhoneNumber, areSamePhoneNumbers } from '@/components/common/PhoneInputWithCountry'
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
+import { Loader2, PackagePlus, X, MapPin, Building2, ImagePlus, Film, RotateCcw } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -240,7 +239,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const deliveryType: DeliveryType = 'FIXED_ROUTE'
   const [ruleType, setRuleType] = useState<TransferRuleType | 'NONE'>('AUTO')
   // Track whether transfer rules panel is expanded
-  const [rulesExpanded, setRulesExpanded] = useState(false)
+  const activeRule = TRANSFER_RULES.find((r) => r.value === ruleType) ?? TRANSFER_RULES[0]
 
   const [senderName, setSenderName] = useState('')
   const [senderPhone, setSenderPhone] = useState('')
@@ -482,20 +481,17 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>New package</DialogTitle>
-            <DialogDescription>
-              Log an incoming shipment. Workers must supply the sender; you automatically become the first custodian.
-            </DialogDescription>
+        <DialogContent className="max-h-[92vh] overflow-y-auto p-5 sm:max-w-xl">
+          <DialogHeader className="pb-1">
+            <DialogTitle className="text-base font-semibold">New package</DialogTitle>
           </DialogHeader>
 
-          <div className="flex flex-col gap-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3.5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-medium text-muted-foreground">Sender</p>
-                  <span className="text-[10px] font-medium text-rose-500">* Required</span>
+                  <span className="text-[10px] font-medium text-rose-500">*</span>
                 </div>
                 <Input
                   placeholder="Name *"
@@ -512,10 +508,10 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   disabled={busy}
                 />
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-medium text-muted-foreground">Receiver</p>
-                  <span className="text-[10px] font-medium text-rose-500">* Required</span>
+                  <span className="text-[10px] font-medium text-rose-500">*</span>
                 </div>
                 <Input
                   placeholder="Name *"
@@ -539,8 +535,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Origin</p>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
@@ -550,18 +546,19 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                     value={office ? officeLocationName(office) : 'Loading office…'}
                     readOnly
                     disabled={!office}
-                    className="pl-10 text-base sm:pl-9 sm:text-sm"
+                    className="pl-9 text-base sm:text-sm"
                   />
                 </div>
-                {office && (
-                  <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <Lock className="size-3 shrink-0" />
-                    {officeBaseName(office)} — your assigned office is always the pickup location
-                  </p>
-                )}
               </div>
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-muted-foreground">Destination</p>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Destination</p>
+                  {destSelected && destOfficeLocationId && (
+                    <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      Company office
+                    </span>
+                  )}
+                </div>
                 <LocationSuggestionInput
                   value={destName}
                   onChange={(value) => {
@@ -583,52 +580,57 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   placeholder="Search drop-off location"
                   icon={<MapPin className="size-3.5" />}
                 />
-                <p className="text-[10px] text-muted-foreground">
-                  {destSelected
-                    ? destOfficeLocationId
-                      ? 'Company office — its intake queue will be notified'
-                      : 'Location set from cavgotrips'
-                    : 'Pick a search result to set the drop-off coordinates'}
-                </p>
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Details</p>
-                <Input placeholder="Weight (kg, optional)" value={weight} onChange={(event) => setWeight(event.target.value)} />
-                <select
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  className="h-9 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                  aria-label="Category"
-                >
-                  <option value="">Category (optional)</option>
-                  {PACKAGE_CATEGORIES.map((option) => (
-                    <option key={option} value={option}>{option}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col gap-2 pt-6">
-                <Input placeholder="Description (optional)" value={description} onChange={(event) => setDescription(event.target.value)} />
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Input placeholder="Weight (kg)" value={weight} onChange={(event) => setWeight(event.target.value)} />
+                  <select
+                    value={category}
+                    onChange={(event) => setCategory(event.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-[#f07c42]"
+                    aria-label="Category"
+                  >
+                    <option value="">Category</option>
+                    {PACKAGE_CATEGORIES.map((option) => (
+                      <option key={option} value={option}>{option}</option>
+                    ))}
+                  </select>
+                </div>
+                <label className="mt-0.5 inline-flex w-fit items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
                   <input type="checkbox" checked={fragile} onChange={(event) => setFragile(event.target.checked)} className="size-3.5 accent-[#f07c42]" />
                   Fragile item
                 </label>
               </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Description</p>
+                <textarea
+                  rows={2}
+                  placeholder="Item notes (optional)"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  className="min-h-[62px] w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:border-[#f07c42] focus:outline-none focus:ring-2 focus:ring-[#f07c42]/20 sm:text-sm"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between rounded-lg border border-dashed border-border px-3 py-2">
                 <p className="text-xs font-medium text-muted-foreground">
-                  Condition photos &amp; videos <span className="font-normal">(optional)</span>
+                  Photos &amp; videos{' '}
+                  {attachments.length > 0 && (
+                    <span className="text-foreground">({attachments.length})</span>
+                  )}
                 </p>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isDemo}
                   title={isDemo ? 'Photo uploads are disabled in demo mode' : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                 >
                   <ImagePlus className="size-3.5" />
                   Attach
@@ -645,27 +647,16 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   event.target.value = ''
                 }}
               />
-              {attachments.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isDemo}
-                  title={isDemo ? 'Photo uploads are disabled in demo mode' : undefined}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ImagePlus className="size-3.5" />
-                  Add condition photos
-                </button>
-              ) : (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {attachments.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
                   {attachments.map((attachment) => (
                     <div
                       key={attachment.id}
-                      className="relative aspect-square overflow-hidden rounded-xl border border-border bg-muted"
+                      className="relative aspect-square overflow-hidden rounded-lg border border-border bg-muted"
                     >
                       {attachment.file.type.startsWith('video/') ? (
                         <div className="flex size-full flex-col items-center justify-center gap-1 p-1 text-muted-foreground">
-                          <Film className="size-5" />
+                          <Film className="size-4" />
                           <span className="line-clamp-2 text-center text-[9px] leading-tight">
                             {attachment.file.name}
                           </span>
@@ -679,7 +670,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                       )}
                       {attachment.uploading && (
                         <div className="absolute inset-0 grid place-items-center bg-black/40">
-                          <Loader2 className="size-5 animate-spin text-white" />
+                          <Loader2 className="size-4 animate-spin text-white" />
                         </div>
                       )}
                       {!attachment.uploading && attachment.error && (
@@ -689,8 +680,8 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                           title={attachment.error}
                           className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-rose-950/70 p-1 text-center text-[9px] font-medium text-white"
                         >
-                          <RotateCcw className="size-4" />
-                          Retry upload
+                          <RotateCcw className="size-3.5" />
+                          Retry
                         </button>
                       )}
                       <button
@@ -712,7 +703,7 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               )}
               {hasFailedUploads && (
                 <p className="text-[10px] text-rose-500">
-                  One or more uploads failed — tap the thumbnail to retry, or remove it.
+                  Some uploads failed — tap thumbnail to retry or remove.
                 </p>
               )}
             </div>
@@ -722,56 +713,35 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               onChange={setTagCredential}
               disabled={busy}
               label="Physical sticker / NexID code *"
-              helper="Required — scan the NexID QR sticker or enter its 7-character code."
+              helper=""
             />
 
-            <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-muted-foreground">Transfer rule</p>
-
-              {/* Collapsible rules panel */}
-              <details
-                className={cn(
-                  'cursor-pointer',
-                  !rulesExpanded ? 'border-b border-border hover:bg-muted/50' : 'border-b-0',
-                )}
-                open={rulesExpanded}
-                onToggle={(e) => setRulesExpanded(e.currentTarget.open)}
-              >
-                <summary className="flex items-center gap-2 p-1 rounded-xl border border-border hover:bg-muted/50 transition-colors">
-                  <span className="text-xs font-medium">{ruleType}</span>
-                  <ChevronDown className="size-4 shrink-0 opacity-60" />
-                </summary>
-                {rulesExpanded && (
-                  <div className="mt-2 p-3 rounded-xl border border-border bg-background shadow-sm {
-                    dark: 'bg-zinc-800'
-                  }">
-                    {TRANSFER_RULES.map((rule) => (
-                      <button
-                        key={rule.value}
-                        onClick={() => {
-                          setRuleType(rule.value)
-                          setRulesExpanded(false)
-                        }}
-                        className={cn(
-                          'w-full rounded-xl border p-2 text-left transition-colors',
-                          ruleType === rule.value
-                            ? 'bg-[#1f2523] text-white'
-                            : 'hover:bg-muted/50',
-                        )}
-                      >
-                        <p className="text-xs font-semibold">{rule.label}</p>
-                        <p className={cn('mt-1 text-[10px] leading-relaxed', ruleType === rule.value ? 'text-white/60' : 'text-muted-foreground')}>
-                          {rule.hint}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </details>
-
-              <p className="text-[10px] text-muted-foreground mt-2">
-                Driver choice is handled from the workspace after the package is created.
-              </p>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">Transfer rule</p>
+                <span className="truncate text-[10px] text-muted-foreground">{activeRule.hint}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:grid-cols-4">
+                {TRANSFER_RULES.map((rule) => {
+                  const active = ruleType === rule.value
+                  return (
+                    <button
+                      key={rule.value}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setRuleType(rule.value)}
+                      className={cn(
+                        'rounded-lg px-2 py-1.5 text-center text-[11px] font-medium transition-all cursor-pointer',
+                        active
+                          ? 'bg-[#1f2523] text-white shadow-xs dark:bg-[#f07c42] dark:text-white'
+                          : 'text-muted-foreground hover:bg-background/70 hover:text-foreground',
+                      )}
+                    >
+                      {rule.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 
