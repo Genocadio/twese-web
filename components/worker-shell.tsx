@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { useEffect, useRef, useState } from 'react'
-import { Bell, CheckCheck, ChevronDown, Loader2, LogOut, RefreshCcw, Trash2, AlertTriangle, WifiOff } from 'lucide-react'
+import { Bell, CheckCheck, Loader2, LogOut, RefreshCcw, Settings, Trash2, AlertTriangle, WifiOff, X } from 'lucide-react'
 import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 import { Badge } from '@/components/ui/badge'
@@ -21,6 +21,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
   const workspace = useWorkspace()
   const [noticeOpen, setNoticeOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -28,7 +29,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
   const profileRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!noticeOpen && !profileOpen) return
+    if (!noticeOpen && !profileOpen && !accountSettingsOpen) return
 
     function handleClickOutside(event: MouseEvent | TouchEvent) {
       const target = event.target as Node | null
@@ -46,6 +47,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
       if (event.key === 'Escape') {
         setNoticeOpen(false)
         setProfileOpen(false)
+        setAccountSettingsOpen(false)
       }
     }
 
@@ -58,7 +60,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
       document.removeEventListener('touchstart', handleClickOutside)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [noticeOpen, profileOpen])
+  }, [noticeOpen, profileOpen, accountSettingsOpen])
 
   if (status === 'loading') {
     return (
@@ -237,7 +239,7 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
 
           <div ref={profileRef} className="relative">
             <button
-              className="flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card p-1 pl-1.5 pr-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xs active:translate-y-0 active:scale-95 cursor-pointer"
+              className="grid size-11 place-items-center rounded-full border border-border bg-card p-1 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-xs active:translate-y-0 active:scale-95 cursor-pointer"
               aria-label="Open profile menu"
               aria-expanded={profileOpen}
               onClick={() => {
@@ -245,13 +247,12 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
                 setNoticeOpen(false)
               }}
             >
-              <span className="grid size-9 place-items-center rounded-full bg-[#d9e4dc] text-sm font-semibold text-[#31403a]">
+              <span className="grid size-full place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
                 {initials(name)}
               </span>
-              <ChevronDown className="hidden size-3.5 text-muted-foreground sm:block" />
             </button>
             {profileOpen && (
-              <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl border border-border bg-card p-2 shadow-2xl">
+              <div className="absolute right-0 top-12 z-50 w-56 rounded-2xl border border-border bg-card p-2 shadow-2xl">
                 <div className="border-b border-border px-3 py-2">
                   <p className="text-xs font-semibold">{name}</p>
                   <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{user.email}</p>
@@ -259,37 +260,90 @@ export function WorkerShell({ children }: { children: React.ReactNode }) {
                     {user.role}
                   </Badge>
                 </div>
-                <button
-                  onClick={() => void workspace.refresh()}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-muted cursor-pointer"
-                >
-                  <RefreshCcw className="size-4" /> Refresh data
-                </button>
-                <button
-                  onClick={() => {
-                    setProfileOpen(false)
-                    logout()
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-destructive transition-colors hover:bg-muted cursor-pointer"
-                >
-                  <LogOut className="size-4" /> Log out
-                </button>
-                <div className="my-1 border-t border-border" />
-                <button
-                  onClick={() => {
-                    setProfileOpen(false)
-                    setDeleteError(null)
-                    setConfirmDelete(true)
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950/20 cursor-pointer"
-                >
-                  <Trash2 className="size-4" /> Delete account
-                </button>
+                <div className="mt-1 space-y-0.5">
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false)
+                      setAccountSettingsOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-muted cursor-pointer"
+                  >
+                    <Settings className="size-4 text-muted-foreground" /> Account settings
+                  </button>
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false)
+                      logout()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-destructive transition-colors hover:bg-muted cursor-pointer"
+                  >
+                    <LogOut className="size-4" /> Log out
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
       </header>
+
+      {/* Account Settings Dialog */}
+      {accountSettingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => setAccountSettingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-foreground">Account settings</h3>
+              <button
+                type="button"
+                aria-label="Close account settings"
+                onClick={() => setAccountSettingsOpen(false)}
+                className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex items-center gap-3 rounded-xl border border-border bg-muted/35 p-3.5">
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
+                {initials(name)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-foreground">{name}</p>
+                <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+              </div>
+              <Badge variant="outline" className="shrink-0 font-mono text-[10px] uppercase tracking-wider">
+                {user.role}
+              </Badge>
+            </div>
+
+            <div className="mt-5 rounded-xl border border-red-200/80 bg-red-50/40 p-4 dark:border-red-900/50 dark:bg-red-950/20">
+              <p className="text-xs font-semibold uppercase tracking-wider text-red-700 dark:text-red-400">
+                Danger zone
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Deactivate your account immediately and schedule all profile records for permanent deletion in 30 days.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountSettingsOpen(false)
+                  setDeleteError(null)
+                  setConfirmDelete(true)
+                }}
+                className="mt-3 h-9 gap-2 border-red-200 bg-background text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:hover:bg-red-950/40"
+              >
+                <Trash2 className="size-3.5" /> Delete account
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Account Confirmation Dialog */}
       {confirmDelete && (
