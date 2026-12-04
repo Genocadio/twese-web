@@ -1,9 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronLeft,
-  ChevronRight,
   Inbox,
   KeyRound,
   Loader2,
@@ -264,11 +262,29 @@ export function PackageWorkspace() {
   )
   const totalInboxBadge = incomingTransfersCount + offersCount + officeIncomingCount
 
-  // Discrete pagination over the server-side package pages
-  const page = workspace.packagesPage
-  const totalPages = workspace.packagesTotalPages
+  // Infinite scroll over server-side package pages
   const totalCount = workspace.packagesTotalCount
   const pageLoading = workspace.pageLoading
+  const hasMorePackages = workspace.hasMorePackages
+  const listScrollRef = useRef<HTMLDivElement>(null)
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current
+    const root = listScrollRef.current
+    if (!sentinel || !root || !hasMorePackages) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !pageLoading) {
+          void workspace.loadMorePackages()
+        }
+      },
+      { root, rootMargin: '200px 0px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMorePackages, pageLoading, workspace.loadMorePackages])
 
   return (
     <div className="flex h-full w-full min-h-0 flex-1 overflow-hidden bg-background">
@@ -425,8 +441,8 @@ export function PackageWorkspace() {
           )}
         </div>
 
-        {/* Package List (Scrollable) */}
-        <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
+        {/* Package List (Infinite Scroll) */}
+        <div ref={listScrollRef} className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
           {workspace.packagesLoading && workspace.packages.length === 0 ? (
             <div className="grid h-48 place-items-center px-4 text-muted-foreground">
               <div className="flex flex-col items-center gap-2.5">
@@ -603,40 +619,39 @@ export function PackageWorkspace() {
               )
             })
           )}
+
+          {/* Infinite-scroll sentinel & status indicator */}
+          {filtered.length > 0 && (
+            <div ref={loadMoreSentinelRef} className="flex items-center justify-center py-3 text-[11px] text-muted-foreground">
+              {pageLoading ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3.5 animate-spin text-primary" />
+                  Loading more packages…
+                </span>
+              ) : hasMorePackages ? (
+                <button
+                  type="button"
+                  onClick={() => void workspace.loadMorePackages()}
+                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Scroll for more ({workspace.packages.length} of {totalCount})
+                </button>
+              ) : totalCount > 0 ? (
+                <span>All {totalCount} packages loaded</span>
+              ) : null}
+            </div>
+          )}
         </div>
 
-        {/* Compact List Footer (Pagination) */}
+        {/* Compact List Footer */}
         <div className="flex shrink-0 items-center justify-between border-t border-border bg-card/90 px-3 py-2 text-[11px] text-muted-foreground">
           <span className="truncate">
-            {totalCount > 0 ? `${filtered.length} of ${totalCount}` : '0 packages'}
+            {totalCount > 0
+              ? `Showing ${filtered.length} of ${totalCount} packages`
+              : '0 packages'}
           </span>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={pageLoading || page === 0}
-                onClick={() => void workspace.goToPage(page - 1)}
-                className="size-6 p-0 interactive-btn"
-                title="Previous page"
-              >
-                <ChevronLeft className="size-3.5" />
-              </Button>
-              <span className="px-1 font-mono text-[10px] text-foreground font-semibold">
-                {page + 1}/{totalPages}
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={pageLoading || page >= totalPages - 1}
-                onClick={() => void workspace.goToPage(page + 1)}
-                className="size-6 p-0 interactive-btn"
-                title="Next page"
-              >
-                <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
+          {pageLoading && (
+            <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
           )}
         </div>
       </section>

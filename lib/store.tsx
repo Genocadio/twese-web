@@ -154,6 +154,8 @@ interface WorkspaceState {
 interface WorkspaceActions {
   refresh: () => Promise<void>
   goToPage: (page: number) => Promise<void>
+  /** Append the next server-side page of packages (infinite scroll). */
+  loadMorePackages: () => Promise<void>
   /** Move an office queue to a specific server-side page. */
   goToOfficeQueuePage: (queue: 'incoming' | 'outgoing', page: number) => Promise<void>
   acceptTransfer: (
@@ -340,19 +342,39 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return true
     }
     try {
+      // Always refresh page 0 so newly created/updated packages appear at the top,
+      // while preserving any additional pages already loaded via infinite scroll.
       const res = await api.fetchMyPackages(token, {
-        page: packagesPageRef.current,
+        page: 0,
         size: PACKAGES_PAGE_SIZE,
       })
-      packagesPageRef.current = res.myPackages.currentPage
+      const freshItems = res.myPackages.items.map((p) => toPackageItem(p, meId))
       packagesTotalPagesRef.current = res.myPackages.totalPages
-      patch({
-        packages: res.myPackages.items.map((p) => toPackageItem(p, meId)),
-        packagesPage: res.myPackages.currentPage,
-        packagesTotalPages: res.myPackages.totalPages,
-        packagesTotalCount: res.myPackages.totalCount,
-        hasMorePackages: res.myPackages.currentPage < res.myPackages.totalPages - 1,
-        error: null,
+      if (packagesPageRef.current >= res.myPackages.totalPages) {
+        packagesPageRef.current = Math.max(0, res.myPackages.totalPages - 1)
+      }
+      const loadedPage = packagesPageRef.current
+      patch((prev) => {
+        if (loadedPage <= 0 || prev.packages.length === 0) {
+          return {
+            packages: freshItems,
+            packagesPage: 0,
+            packagesTotalPages: res.myPackages.totalPages,
+            packagesTotalCount: res.myPackages.totalCount,
+            hasMorePackages: 0 < res.myPackages.totalPages - 1,
+            error: null,
+          }
+        }
+        const freshById = new Map(freshItems.map((item) => [item.id, item]))
+        const tail = prev.packages.filter((item) => !freshById.has(item.id))
+        return {
+          packages: [...freshItems, ...tail],
+          packagesPage: loadedPage,
+          packagesTotalPages: res.myPackages.totalPages,
+          packagesTotalCount: res.myPackages.totalCount,
+          hasMorePackages: loadedPage < res.myPackages.totalPages - 1,
+          error: null,
+        }
       })
       return true
     } catch (error) {
@@ -483,6 +505,39 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     },
     [token, meId, patch, handleSessionExpired],
   )
+
+  // Infinite scroll: fetch the next server-side page and append deduplicated items.
+  const loadMorePackages = useCallback(async (): Promise<void> => {
+    if (!token || pageLoadingRef.current) return
+    const nextPage = packagesPageRef.current + 1
+    if (nextPage >= packagesTotalPagesRef.current) return
+    pageLoadingRef.current = true
+    patch({ pageLoading: true, error: null })
+    try {
+      const res = await api.fetchMyPackages(token, { page: nextPage, size: PACKAGES_PAGE_SIZE })
+      const incoming = res.myPackages.items.map((p) => toPackageItem(p, meId))
+      packagesPageRef.current = res.myPackages.currentPage
+      packagesTotalPagesRef.current = res.myPackages.totalPages
+      patch((prev) => {
+        const incomingById = new Map(incoming.map((item) => [item.id, item]))
+        const updatedExisting = prev.packages.map((item) => incomingById.get(item.id) ?? item)
+        const existingIds = new Set(prev.packages.map((item) => item.id))
+        const appended = incoming.filter((item) => !existingIds.has(item.id))
+        return {
+          packages: [...updatedExisting, ...appended],
+          packagesPage: res.myPackages.currentPage,
+          packagesTotalPages: res.myPackages.totalPages,
+          packagesTotalCount: res.myPackages.totalCount,
+          hasMorePackages: res.myPackages.currentPage < res.myPackages.totalPages - 1,
+        }
+      })
+    } catch (error) {
+      if (isAuthError(error)) handleSessionExpired()
+    } finally {
+      pageLoadingRef.current = false
+      patch({ pageLoading: false })
+    }
+  }, [token, meId, patch, handleSessionExpired])
 
   const goToOfficeQueuePage = useCallback(
     async (queue: 'incoming' | 'outgoing', page: number): Promise<void> => {
@@ -1605,6 +1660,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...state,
       refresh,
       goToPage,
+      loadMorePackages,
       goToOfficeQueuePage,
       acceptTransfer,
       bindPackageCredential,
@@ -1632,7 +1688,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       getSecureCode,
     }),
     [
-      state, refresh, goToPage, goToOfficeQueuePage, acceptTransfer, bindPackageCredential, lookupPackageByCode, claimPackage, createPackage, assignPackagesToDriver,
+      state, refresh, goToPage, loadMorePackages, goToOfficeQueuePage, acceptTransfer, bindPackageCredential, lookupPackageByCode, claimPackage, createPackage, assignPackagesToDriver,
       objectToDriverAssignments, claimOfficePackages, disputeOfficeClaims, advanceStatus,
       initiateDelivery, confirmDelivery, regenerateDeliveryCode, createTransferForPackages,
       cancelTransfer, confirmTransfer, rejectTransfer, regenerateTransferCode, openPackageFromNotice, clearFocusedPackage, markRead, markAllRead,
