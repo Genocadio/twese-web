@@ -177,7 +177,7 @@ function LocationSuggestionInput({
           type="text"
           value={value}
           placeholder={placeholder}
-          className={`flex h-11 w-full rounded-xl border border-border bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''} dark:bg-zinc-900 dark:text-white`}
+          className={`flex h-11 w-full rounded-xl border border-border bg-background px-3 py-1 text-base text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:text-sm ${icon ? 'pl-10 sm:pl-9' : ''}`}
           onFocus={() => setShowDropdown(true)}
           onChange={(e) => {
             onChange(e.target.value)
@@ -187,41 +187,43 @@ function LocationSuggestionInput({
         />
       </div>
       {showDropdown && (results.length > 0 || searching || searchError) && (
-        <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-border bg-white shadow-lg dark:bg-zinc-900">
-          {searching && results.length === 0 && !searchError && (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Searching cavgotrips…</div>
-          )}
-          {searchError && (
-            <div className="px-3 py-2 text-xs text-rose-500">
-              {searchError} — try again
-            </div>
-          )}
-          {!searching && !searchError && results.length === 0 && value.trim() && (
-            <div className="px-3 py-2 text-xs text-muted-foreground">No cavgotrips locations found</div>
-          )}
-          {results.map((loc) => {
-            const name = locationDisplayName(loc)
-            const sub = [loc.district, loc.province].filter(Boolean).join(', ')
-            return (
-              <button
-                key={loc.id}
-                type="button"
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted/50"
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  onChange(name)
-                  if (onLocationSelect) onLocationSelect(loc)
-                  setShowDropdown(false)
-                }}
-              >
-                <MapPin className="size-3 shrink-0 text-muted-foreground" />
-                <span className="flex flex-col">
-                  <span>{name}</span>
-                  {sub && <span className="text-[10px] text-muted-foreground">{sub}</span>}
-                </span>
-              </button>
-            )
-          })}
+        <div className="absolute inset-x-0 z-50 mt-1.5 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl">
+          <div className="max-h-52 overflow-y-auto py-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            {searching && results.length === 0 && !searchError && (
+              <div className="px-3 py-2 text-xs text-muted-foreground">Searching cavgotrips…</div>
+            )}
+            {searchError && (
+              <div className="px-3 py-2 text-xs text-destructive">
+                {searchError} — try again
+              </div>
+            )}
+            {!searching && !searchError && results.length === 0 && value.trim() && (
+              <div className="px-3 py-2 text-xs text-muted-foreground">No cavgotrips locations found</div>
+            )}
+            {results.map((loc) => {
+              const name = locationDisplayName(loc)
+              const sub = [loc.district, loc.province].filter(Boolean).join(', ')
+              return (
+                <button
+                  key={loc.id}
+                  type="button"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-popover-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    onChange(name)
+                    if (onLocationSelect) onLocationSelect(loc)
+                    setShowDropdown(false)
+                  }}
+                >
+                  <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 flex flex-col">
+                    <span className="truncate font-medium text-popover-foreground">{name}</span>
+                    {sub && <span className="truncate text-[11px] text-muted-foreground">{sub}</span>}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
     </div>
