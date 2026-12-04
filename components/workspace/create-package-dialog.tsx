@@ -1,6 +1,6 @@
 'use client'
 
-import { PhoneInput } from '@mantine/core'
+import { PhoneInputWithCountry, isValidPhoneNumber } from '@/components/common/PhoneInputWithCountry'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Loader2, PackagePlus, X, MapPin, Building2, Lock, ImagePlus, Film, RotateCcw, ChevronDown } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -391,9 +391,9 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
   const valid = Boolean(
     office &&
     senderName.trim() &&
-    senderPhone.trim() &&
+    isValidPhoneNumber(senderPhone) &&
     receiverName.trim() &&
-    receiverPhone.trim() &&
+    isValidPhoneNumber(receiverPhone) &&
     destName.trim() &&
     destSelected &&
     tagCredential?.credential.trim()
@@ -494,12 +494,13 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setSenderName(event.target.value)}
                   required
                 />
-                <PhoneInput
-                  label="Phone number"
-                  withAsterisk
-                  description="Enter a valid phone number"
-                  placeholder="Your phone number"
-                  defaultCountry="rw"
+                <PhoneInputWithCountry
+                  value={senderPhone}
+                  onChange={setSenderPhone}
+                  defaultCountry="RW"
+                  aria-label="Sender phone number"
+                  required
+                  disabled={busy}
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -513,12 +514,13 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
                   onChange={(event) => setReceiverName(event.target.value)}
                   required
                 />
-                <PhoneInput
-                  label="Phone number"
-                  withAsterisk
-                  description="Enter a valid phone number"
-                  placeholder="Your phone number"
-                  defaultCountry="rw"
+                <PhoneInputWithCountry
+                  value={receiverPhone}
+                  onChange={setReceiverPhone}
+                  defaultCountry="RW"
+                  aria-label="Receiver phone number"
+                  required
+                  disabled={busy}
                 />
               </div>
             </div>
@@ -713,11 +715,14 @@ export function CreatePackageDialog({ open, onClose }: { open: boolean; onClose:
               <p className="text-xs font-medium text-muted-foreground">Transfer rule</p>
 
               {/* Collapsible rules panel */}
-              <details className="cursor-pointer {
-                !rulesExpanded
-                  ? 'border-b border-border hover:bg-muted/50'
-                  : 'border-b-0'
-              }" open={rulesExpanded} onToggle={setRulesExpanded}>
+              <details
+                className={cn(
+                  'cursor-pointer',
+                  !rulesExpanded ? 'border-b border-border hover:bg-muted/50' : 'border-b-0',
+                )}
+                open={rulesExpanded}
+                onToggle={(e) => setRulesExpanded(e.currentTarget.open)}
+              >
                 <summary className="flex items-center gap-2 p-1 rounded-xl border border-border hover:bg-muted/50 transition-colors">
                   <span className="text-xs font-medium">{ruleType}</span>
                   <ChevronDown className="size-4 shrink-0 opacity-60" />

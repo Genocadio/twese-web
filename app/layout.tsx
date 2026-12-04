@@ -1,5 +1,4 @@
 import { Analytics } from '@vercel/analytics/next'
-import { MantineProvider } from '@mantine/core'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
@@ -54,9 +53,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased">
-        <MantineProvider>
-          {children}
-        </MantineProvider>
+        {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
