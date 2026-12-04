@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { Check, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export interface CountryOption {
@@ -293,27 +293,22 @@ export function PhoneInputWithCountry({
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >
-        {/* Column 1: Flag + Country Code selector */}
+        {/* Column 1: Compact Flag + Country Code selector */}
         <button
           type="button"
           disabled={disabled}
           onClick={() => setOpen((prev) => !prev)}
           aria-label={`Select country code (${selectedCountry.name} ${selectedCountry.dialCode})`}
           aria-expanded={open}
-          className="flex shrink-0 items-center gap-1.5 border-r border-input bg-muted/40 px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted/80 focus-visible:bg-muted focus-visible:outline-none disabled:pointer-events-none cursor-pointer"
+          title={`${selectedCountry.name} (${selectedCountry.dialCode}) — click to change`}
+          className="flex shrink-0 items-center gap-1 border-r border-input bg-muted/40 px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted/80 focus-visible:bg-muted focus-visible:outline-none disabled:pointer-events-none cursor-pointer"
         >
-          <span className="text-base leading-none" aria-hidden="true">
+          <span className="text-sm leading-none" aria-hidden="true">
             {selectedCountry.flag}
           </span>
           <span className="font-mono text-xs font-semibold tabular-nums">
             {selectedCountry.dialCode}
           </span>
-          <ChevronDown
-            className={cn(
-              'size-3.5 text-muted-foreground transition-transform',
-              open && 'rotate-180',
-            )}
-          />
         </button>
 
         {/* Column 2: Remaining national phone digits input */}
